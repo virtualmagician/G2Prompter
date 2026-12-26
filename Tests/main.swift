@@ -105,6 +105,20 @@ var now = 0.0
     now += 0.08
     s.receive(reply(p,result:code),now:now)
 }
+// A real left arm returned only three matching replies. Missing or late
+// replies must not stall the mic or advance the wrong request.
+var startup = TempleSetup()
+var startupAt = 0.0
+for (index,magic) in [12,14,15,16,17,18,19].enumerated() {
+    let p = startup.poll(startupAt)!
+    precondition(p.sid == 0x80 && p.magic == magic)
+    startup.receive(Packet(sid:0x80,flag:0,payload:Proto.int(2,magic-1)))
+    precondition(startup.poll(startupAt+0.1) == nil)
+    if [0,3,4].contains(index) { startup.receive(reply(p)) }
+    startupAt += 0.7
+}
+precondition(startup.poll(startupAt) == nil && startup.done && startup.replies == 3)
+print("PASS  Partial and delayed left-arm startup replies do not block audio")
 var linkTest = G2Session(frame:first)
 let sync = linkTest.linkSync()
 precondition(sync.sid == 128 && sync.flag == 0 && sync.payload == [8,14,16,32,106,0])

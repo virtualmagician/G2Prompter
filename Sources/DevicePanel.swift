@@ -9,7 +9,7 @@ struct DevicePanel: View {
         VStack(alignment:.leading,spacing:17) {
             HStack(spacing:11) {
                 Image(systemName:"eyeglasses").font(.system(size:25)).foregroundStyle(Color.mintLight)
-                Text("Even Realities G2  ·  0.8.1").font(.title2.bold())
+                Text("Even Realities G2  ·  0.8.2").font(.title2.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -45,6 +45,10 @@ struct DevicePanel: View {
             }.padding(13).background(Color.white.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
             if g.connected {
                 Text("Glasses microphone · " + g.micStatus).font(.callout).foregroundStyle(Color.hint)
+                if g.leftStatus == "Connected" {
+                    Text("Left startup     \(g.leftSetupReplies) of 7 replies")
+                        .font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)
+                }
                 Text("Link replies     Right  \(g.rightReplies)" + (g.bothArms ? "     Left  \(g.leftReplies)" : ""))
                     .font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)
             }

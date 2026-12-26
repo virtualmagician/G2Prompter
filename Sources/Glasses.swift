@@ -105,6 +105,9 @@ import Observation
     @ObservationIgnored private var nextLeftSync = Double.infinity
     @ObservationIgnored private var nextRightSync = Double.infinity
     @ObservationIgnored private var leftReader = Receiver()
+    @ObservationIgnored private var leftSetup: TempleSetup?
+    @ObservationIgnored private var leftLinkedAt = 0.0
+    private(set) var leftSetupReplies = 0
     private(set) var leftReplies = 0
     private(set) var rightReplies = 0
     @ObservationIgnored private var session: G2Session?
@@ -193,6 +196,7 @@ import Observation
         leftRx = nil
         streamL = nil
         leftReader = Receiver()
+        leftSetup = nil
         leftDeadline = .infinity
         retryLeftAt = t + 0.4
         leftStatus = "Released"
@@ -252,7 +256,7 @@ import Observation
             stopPending = false
             enabled = false
         } else {
-            guard wanted, session?.hidden == false, session?.inFlight == nil,
+            guard wanted, leftSetup == nil, session?.hidden == false, session?.inFlight == nil,
                   let action = mic.poll(t,ready:streamR?.isNotifying == true || streamL?.isNotifying == true)
             else { return }
             enabled = action == .enable
@@ -314,7 +318,7 @@ import Observation
         rightStatus = "—"
         leftStatus = "—"
         elapsed = 0
-        note("G2 Prompter 0.8.1 • scan")
+        note("G2 Prompter 0.8.2 • scan")
         if let central { centralManagerDidUpdateState(central) }
         else {
             central = CBCentralManager(delegate:self, queue:.main,
@@ -412,6 +416,11 @@ import Observation
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard peripheral === right || peripheral === left else { central.cancelPeripheralConnection(peripheral); return }
+        if peripheral === left {
+            leftLinkedAt = now
+            leftSetup = TempleSetup()
+            leftSetupReplies = 0
+        }
         if peripheral === left && connected {
             note("Mic arm linked")
             leftStatus = "Connected"
@@ -465,6 +474,7 @@ import Observation
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         if peripheral === left && session?.live == true {
+            note("Left arm uptime \(Int((now-leftLinkedAt)*1000)) ms")
             clearMicArm(now)
             note("Left link released. Continuing over the display link." + reason(error))
             return
@@ -522,8 +532,10 @@ import Observation
             note(side + (characteristic.isNotifying ? " audio ready" : " audio unavailable"))
             if peripheral === left && characteristic.isNotifying {
                 nextLeftSync = now
-                if leftDeadline.isFinite { mic.armReturned(at:now) }
-                leftDeadline = .infinity
+                if leftSetup == nil {
+                    if leftDeadline.isFinite { mic.armReturned(at:now) }
+                    leftDeadline = .infinity
+                }
             } else if !characteristic.isNotifying {
                 checkStream(now,lost:side)
             }
@@ -560,8 +572,9 @@ import Observation
             return
         }
         if peripheral === left, characteristic === leftRx, let data = characteristic.value,
-           let msg = leftReader.push(data), msg.sid == 0x80, msg.flag == 0 {
-            leftReplies += 1
+           let msg = leftReader.push(data), msg.sid == 0x80 {
+            if leftSetup != nil { leftSetup?.receive(msg) }
+            else if msg.flag == 0 { leftReplies += 1 }
             return
         }
         guard peripheral === right, characteristic === rx, let data = characteristic.value,
@@ -584,6 +597,26 @@ import Observation
         if peripheral === right { pump() }
     }
 
+    private func driveLeftSetup(_ t: Double) {
+        guard leftSetup != nil, let left, let leftTx, leftRx?.isNotifying == true,
+              left.canSendWriteWithoutResponse else { return }
+        if let packet = leftSetup?.poll(t) {
+            let mtu = left.maximumWriteValueLength(for:.withoutResponse)
+            for frame in packet.frames(leftSequence,mtu:mtu) {
+                left.writeValue(frame,for:leftTx,type:.withoutResponse)
+            }
+            leftSequence &+= 1
+        }
+        if let setup = leftSetup, setup.done {
+            leftSetupReplies = setup.replies
+            note("Left startup • \(setup.replies)/7 replies")
+            leftSetup = nil
+            if streamL?.isNotifying == true { leftDeadline = .infinity }
+            nextLeftSync = t + 1
+            mic.armReturned(at:t)
+        }
+    }
+
     private func pump() {
         let t = now
         if state == .connecting || state == .opening {
@@ -604,11 +637,12 @@ import Observation
             return
         }
         guard let right, let tx, session != nil else { return }
+        driveLeftSetup(t)
         driveMicrophone(t)
         // Independent, staggered sync packets match the phone cadence. Keep
         // all fragments of a text message contiguous on the right channel.
         if session?.live == true {
-            if t >= nextLeftSync, let left, let leftTx, left.canSendWriteWithoutResponse,
+            if leftSetup == nil, t >= nextLeftSync, let left, let leftTx, left.canSendWriteWithoutResponse,
                let frame = session?.linkSync().frames(leftSequence,mtu:244).first {
                 left.writeValue(frame,for:leftTx,type:.withoutResponse)
                 leftSequence &+= 1
@@ -711,6 +745,7 @@ import Observation
         leftTx = nil
         leftRx = nil
         leftReader = Receiver()
+        leftSetup = nil
         tx = nil
         rx = nil
         session = nil

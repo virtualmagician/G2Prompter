@@ -1,5 +1,37 @@
 import Foundation
 
+/// Each Bluetooth link needs its own startup exchange. The mic arm
+/// never owns the dashboard, text page or speech timing.
+struct TempleSetup {
+    private var pending: [Packet]
+    private var sent: Int?
+    private var deadline = 0.0
+    private var earliest = 0.0
+    private(set) var replies = 0
+    var done: Bool { pending.isEmpty && sent == nil }
+
+    init(date: Date = Date()) {
+        pending = Packet.handshake(epoch:Int(date.timeIntervalSince1970),
+                                   quarterHours:TimeZone.current.secondsFromGMT(for:date)/900)
+    }
+
+    mutating func poll(_ t: Double) -> Packet? {
+        if sent != nil && t >= deadline { sent = nil }
+        guard sent == nil, t >= earliest, !pending.isEmpty else { return nil }
+        let p = pending.removeFirst()
+        sent = p.magic
+        deadline = t + 0.65
+        earliest = t + 0.08
+        return p
+    }
+
+    mutating func receive(_ p: Packet) {
+        guard let sent, p.sid == 0x80, p.flag != 1, p.flag != 6, p.magic == sent else { return }
+        replies += 1
+        self.sent = nil
+    }
+}
+
 /// One in-flight command. A seek replaces the desired frame, never queues stale speech.
 struct G2Session {
     enum Op: String {

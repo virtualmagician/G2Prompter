@@ -39,6 +39,8 @@ Choose **Speech** and select an input and language. The script follows the words
 | Mac system default | Use the current macOS input when listening starts. |
 | Named Mac input | Select a built-in mic, wireless receiver or audio interface without changing the system default. The [MacBook mic requires an open lid](https://support.apple.com/en-gb/guide/security/secbbd20b00b/1/web). |
 
+The app initializes each temple separately at connection time and repeats the left-arm startup sequence if that arm reconnects. In **Manage G2**, the left startup count shows how many of the seven commands received matching replies. Some glasses return fewer than seven. **Left · streaming** confirms that audio is arriving.
+
 Pause to change the input. The level meter shows incoming audio. If G2 audio packets stop, the current line stays on screen and the app shows **Recovering G2 mic…**. It retries the remembered mic arm and can refresh the same lens page without blanking it. When audio returns, repeat the highlighted line if you spoke during the gap.
 
 With **Connect automatically** enabled, a full Bluetooth interruption also resumes an active speech session when the remembered pair reconnects. Press **Space** during recovery to cancel listening. Pausing, disconnecting manually or quitting keeps the microphone off. The app never switches to a Mac microphone on its own.
@@ -90,7 +92,7 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ./mic-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test simulates the two Bluetooth arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test checks startup on both simulated arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
 
 ## Credits and licensing
 

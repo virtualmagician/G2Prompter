@@ -148,6 +148,8 @@ final class CBService {
         try await link()
         player.toggle()
         try await wait(12) { right.controls.last == 1 }
+        precondition(g.leftSetupReplies == 7)
+        precondition(left.writes.prefix(7).map(\.magic) == [12,14,15,16,17,18,19])
         left.silentAudio()
         precondition(player.voice.listening && player.playing)
         let controls = right.controls
@@ -171,6 +173,9 @@ final class CBService {
         precondition(manager.requests.last == left.identifier && !manager.isScanning && g.connected)
         g.centralManager(manager,didConnect:left)
         discover(left)
+        try await wait(6) { g.leftSetupReplies == 7 }
+        precondition(left.writes.filter { $0.body?[1] != 14 }.count == 14)
+        print("PASS  Independent left startup on first link and reconnect")
         try await Task.sleep(for:.seconds(14))
         precondition(player.playing && !player.voice.listening && g.connected && player.view.frame == before)
         try await wait { left.stream.isNotifying && right.controls.last == 1 }
