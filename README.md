@@ -1,0 +1,85 @@
+# G2 Prompter
+
+Read a script on Even Realities G2 glasses directly from a Mac. Follow your voice at your own pace, or run the script against its subtitle timestamps. The Mac connects over Bluetooth without a phone or relay.
+
+**[Download G2 Prompter for Apple silicon](https://github.com/virtualmagician/G2Prompter/releases/latest/download/G2-Prompter-macOS-arm64.zip)** · [Release notes and checksum](https://github.com/virtualmagician/G2Prompter/releases/latest)
+
+Unzip the download, drag **G2 Prompter** into **Applications**, then open it. The release is signed with Developer ID and notarized by Apple. Timed playback requires macOS 15 or later. Speech following requires macOS 26 or later and a supported recognition language.
+
+![G2 Prompter in Speech mode with the glasses microphone selected and eight lines of the Night Sky script. The third line is brightest.](docs/images/speech.png)
+
+## First rehearsal
+
+1. Open the included [Night Sky demo](Resources/Night%20Sky.srt) or drop an SRT or WebVTT file onto the app. You can rehearse in the local preview before connecting the glasses.
+2. Wake the G2, close any open lens page and release the connection from the Even phone app. On the Mac choose **Connect G2**, allow Bluetooth if prompted and click **Scan for G2**.
+3. Choose **Both arms** for the glasses microphone. The right arm drives both lenses and the left carries audio. For a Mac microphone or timed playback, **Automatic arms** can use the right arm alone.
+4. Click **Connect** next to your pair. A green connection status means the G2 has acknowledged the page. Click **Done**.
+5. Choose **Speech** or **SRT timestamps**, click a script row and press **Space**. Press **Space** again to pause.
+
+The app remembers the last connected display and retries after unexpected link loss. **Disconnect** suspends retries until the next launch. Turn off **Connect automatically** to keep connections manual. Your layout, timing, microphone, language, gestures, last file and position are saved locally. The app opens paused with the microphone off.
+
+## Follow your voice
+
+Choose **Speech** and select an input and language. The script follows the words you read in file order, ignoring the SRT timestamps. Take a breath or pause for the audience and the current line stays in place. Click a cue to get back on track after skipping a passage.
+
+| Input | When to use it |
+| --- | --- |
+| Even G2 glasses | Use the glasses mic, including when the MacBook lid is closed. Connect both arms first. |
+| Mac system default | Use the current macOS input when listening starts. |
+| Named Mac input | Select a built-in mic, wireless receiver or audio interface without changing the system default. The [MacBook mic requires an open lid](https://support.apple.com/en-gb/guide/security/secbbd20b00b/1/web). |
+
+Pause to change the input. The level meter shows incoming audio. If you lose the mic link, reconnect the glasses and press **Space** to resume.
+
+Speech recognition runs locally using [Apple SpeechAnalyzer](https://developer.apple.com/videos/play/wwdc2025/277/). macOS may download a language model on first use. The app does not save recordings or transcripts or send audio to a transcription service.
+
+## Run to time
+
+Choose **SRT timestamps** for a fixed pace. Scrub the timeline, rehearse at 0.5× to 2× speed or loop the script. A positive offset shows the words earlier. **Brief hold** bridges gaps up to 350 ms. **Hold** keeps a cue until the next one starts. **Clear** respects every subtitle end.
+
+![G2 Prompter in timed Cue view showing the current line, a two-line preview, the timeline and offset controls.](docs/images/timed.png)
+
+## Fit the text to your lenses
+
+- **Script** displays 6, 7 or 8 lines. Place the reading line on row 2, 3 or 4. The line stays at full brightness. Choose separate shades for previous and upcoming text. The darkest level may appear almost invisible.
+- **Cue** shows one to three lines per page with an optional preview of the next page. Long subtitles break at word boundaries where possible.
+- The [G2 native font](https://hub.evenrealities.com/docs/build/display) is fixed. The preview approximates the lens. Reduce **Line width** if the glasses wrap a line unexpectedly.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause, including listening in Speech mode |
+| ← / → | Step to the previous or next cue |
+| B | Blank or restore both lenses without stopping playback |
+| R | Stop and return to the start |
+| ⌘O | Open a script |
+| ⌘K | Manage the glasses connection |
+
+Optional temple or ring gestures are in **Manage G2**. Tap to play or pause, swipe to change cues and double-tap to blank or restore text. Support depends on firmware.
+
+## Troubleshooting
+
+- **The glasses appear but won't connect.** Check that the phone has released Bluetooth, wake both arms near the Mac and rescan. Check the app's Bluetooth permission in System Settings.
+- **The display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**.
+- **You want to report a problem.** [Open an issue](https://github.com/virtualmagician/G2Prompter/issues) with your macOS version, G2 firmware and a description of what happened. The connection panel can copy a diagnostic log without your script text. Review it before posting.
+
+## Build and test
+
+Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 codec sources are included. You do not need a package manager or developer certificate for a local build.
+
+```sh
+./build.sh
+./test.sh
+./speech-test.sh
+```
+
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
+
+## Credits and licensing
+
+G2 Prompter is an independent project by Marco Tempest. Its direct Bluetooth implementation is unofficial and may need updates as firmware changes. Rehearse with your own glasses before a performance.
+
+- ProgrammingAce’s [G2Link overview](https://gist.github.com/ProgrammingAce/4f3b2bf28278fa7b0d0e649931e7826f) and [wire protocol](https://gist.github.com/ProgrammingAce/a05a6674858879a24522dec717c11e77) provided the starting point.
+- [Even G2 JS](https://github.com/mrahtz/even-g2-js/blob/main/g2.js), [G2CC protocol notes](https://github.com/expectbugs/G2CC/blob/master/docs/G2_BLE_PROTOCOL.md) and Even Realities’ [command](https://github.com/even-realities/enterprise_sdk/blob/main/native/ios/Sources/EvenDevicesSDK/G2EvenHubCommands.swift) and [audio](https://github.com/even-realities/enterprise_sdk/blob/main/native/ios/Sources/EvenDevicesSDK/G2AudioDecoder.swift) references informed device support.
+- Printable ASCII widths were measured using [@evenrealities/pretext](https://www.npmjs.com/package/@evenrealities/pretext).
+- The app and subtitle utilities adapted from StageWizard are distributed under the [MIT license](LICENSE). [Google liblc3 v1.1.3](https://github.com/google/liblc3/releases/tag/v1.1.3) is included under the [Apache License 2.0](Vendor/liblc3/LICENSE).
