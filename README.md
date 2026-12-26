@@ -1,6 +1,6 @@
 # G2 Prompter
 
-Read a script on Even Realities G2 glasses directly from a Mac. Follow your voice at your own pace, or run the script against its subtitle timestamps. The Mac connects over Bluetooth without a phone or relay.
+Read a script on Even Realities G2 glasses, full-screen Mac displays, or both. Follow your voice at your own pace, or run the script against its subtitle timestamps. The Mac connects over Bluetooth without a phone or relay.
 
 **[Download G2 Prompter for Apple silicon](https://github.com/virtualmagician/G2Prompter/releases/latest/download/G2-Prompter-macOS-arm64.zip)** · [Release notes and checksum](https://github.com/virtualmagician/G2Prompter/releases/latest)
 
@@ -16,7 +16,18 @@ Unzip the download, drag **G2 Prompter** into **Applications**, then open it. Th
 4. Click **Connect** next to your pair. A green connection status means the G2 has acknowledged the page. Click **Done**.
 5. Choose **Speech** or **SRT timestamps**, click a script row and press **Space**. Press **Space** again to pause.
 
-The app remembers the last connected display and retries after unexpected link loss. **Disconnect** suspends retries until the next launch. Turn off **Connect automatically** to keep connections manual. Your layout, timing, microphone, language, gestures, last file and position are saved locally. The app opens paused with the microphone off.
+The app remembers the last connected pair of glasses and retries after unexpected link loss. **Disconnect** suspends retries until the next launch. Turn off **Connect automatically** to keep connections manual. Your layout, timing, microphone, language, gestures, last file and position are saved locally. The app opens paused with the microphone off.
+
+## Use one or more full-screen displays
+
+1. Click **Screens** (⌘D). Check each display that should show the script. Leave **Controls here** unchecked to keep the playback controls visible.
+2. Choose **Show full screen**. The selected displays show green text on black. They follow the same cue, shading, layout and timing as the glasses. This also works with the glasses disconnected.
+3. To change the live screens, open **Screens**, edit the checkboxes and choose **Update screens**. **B** blanks or restores every output while playback continues.
+4. Press **Esc** in G2 Prompter or double-click a full-screen prompt to close all screen outputs. Playback and the glasses stay active.
+
+The app remembers your checked displays. Start output explicitly after each launch. Use extended desktops for independent selection. Mirrored displays share a desktop.
+
+![Full-screen output with two dim previous lines, a bright current line and five upcoming lines.](docs/images/fullscreen.png)
 
 ## Follow your voice
 
@@ -50,10 +61,12 @@ Choose **SRT timestamps** for a fixed pace. Scrub the timeline, rehearse at 0.5�
 | --- | --- |
 | Space | Play or pause, including listening in Speech mode |
 | ← / → | Step to the previous or next cue |
-| B | Blank or restore both lenses without stopping playback |
+| B | Blank or restore the glasses and screen outputs without stopping playback |
 | R | Stop and return to the start |
 | ⌘O | Open a script |
 | ⌘K | Manage the glasses connection |
+| ⌘D | Select full-screen displays |
+| Esc | Close full-screen outputs when the controls are active |
 
 Optional temple or ring gestures are in **Manage G2**. Tap to play or pause, swipe to change cues and double-tap to blank or restore text. Support depends on firmware.
 
@@ -74,7 +87,7 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ./speech-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test renders two scripts in an offscreen window and checks that the cue list refreshes when switching files. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
 
 ## Credits and licensing
 

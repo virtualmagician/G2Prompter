@@ -22,6 +22,7 @@ private struct SectionTag: View {
 }
 
 private struct Header: View {
+    @Bindable var screens: ScreenOutput
     @Bindable var player: Player
     var body: some View {
         HStack(spacing:14) {
@@ -37,6 +38,10 @@ private struct Header: View {
             }
             Button { player.choose() } label: { Label("Open SRT",systemImage:"folder").padding(.horizontal,3) }
                 .controlSize(.large).help("Open an SRT or WebVTT file  ⌘O")
+            Button { screens.choose() } label: {
+                Label(screens.visible ? "Screens · \(screens.active.count)" : "Screens",systemImage:"display.2")
+                    .foregroundStyle(screens.visible ? Color.mintLight : Color.primary)
+            }.controlSize(.large).help("Select full-screen displays  ⌘D")
             Spacer(minLength:10)
             let g = player.glasses
             HStack(spacing:7) {
@@ -259,7 +264,7 @@ private struct Monitor: View {
                     if player.view.held { Text("Holding").font(.caption).foregroundStyle(Color.mintLight) }
                     Spacer()
                     Button { player.blank.toggle() } label: {
-                        Label(player.blank ? "Show text" : "Blank lens",systemImage:player.blank ? "eye" : "eye.slash")
+                        Label(player.blank ? "Show text" : "Blank all",systemImage:player.blank ? "eye" : "eye.slash")
                             .foregroundStyle(player.blank ? Color.mintLight : Color.hint)
                     }.buttonStyle(.plain).help("Blank or restore text without pausing  B")
                 }.frame(height:22).padding(.bottom,11)
@@ -446,10 +451,11 @@ private struct Inspector: View {
 
 struct Studio: View {
     @Bindable var player: Player
+    @Bindable var screens: ScreenOutput
     @State private var dropping = false
     var body: some View {
         VStack(spacing:0) {
-            Header(player:player)
+            Header(screens:screens,player:player)
             Divider()
             HStack(spacing:0) {
                 Monitor(player:player)
@@ -464,6 +470,7 @@ struct Studio: View {
                 return true
             } isTargeted: { dropping = $0 }
             .overlay { if dropping { RoundedRectangle(cornerRadius:12).strokeBorder(Color.mintLight,lineWidth:3) } }
+            .sheet(isPresented:$screens.panelOpen) { ScreenPanel(screens:screens,player:player) }
             .sheet(isPresented:$player.showDevice) { DevicePanel(g:player.glasses) }
             .alert("Couldn’t open script",isPresented:Binding(get:{player.error != nil},set:{ if !$0 { player.error = nil } })) {
                 Button("OK") { player.error = nil }

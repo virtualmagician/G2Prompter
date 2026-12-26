@@ -212,7 +212,7 @@ import Observation
         rightStatus = "—"
         leftStatus = "—"
         elapsed = 0
-        note("G2 Prompter 0.7.2 • scan")
+        note("G2 Prompter 0.8.0 • scan")
         if let central { centralManagerDidUpdateState(central) }
         else {
             central = CBCentralManager(delegate:self, queue:.main,

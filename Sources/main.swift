@@ -1,7 +1,8 @@
 import SwiftUI
 import AppKit
 
-@MainActor final class AppController: NSObject, NSApplicationDelegate {
+@MainActor final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let screens = ScreenOutput()
     private let player = Player()
     private var window: NSWindow!
     private var monitor: Any?
@@ -17,19 +18,25 @@ import AppKit
         window.backgroundColor = NSColor(srgbRed:0.101,green:0.11,blue:0.122,alpha:1)
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView:Studio(player:player))
+        window.delegate = self
+        screens.control = window
+        let host = NSHostingView(rootView:Studio(player:player,screens:screens))
         host.sizingOptions = []
         window.contentView = host
         window.contentMinSize = NSSize(width:900,height:650)
         window.center()
         window.setFrameAutosaveName("G2 Prompter Window")
         window.makeKeyAndOrderFront(nil)
+        screens.refresh()
         NSApp.activate(ignoringOtherApps:true)
         player.glasses.startAutomatic()
         monitor = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
             guard let self, self.window.isKeyWindow, self.window.attachedSheet == nil,
                   event.modifierFlags.intersection([.command,.control,.option]).isEmpty else { return event }
             switch event.keyCode {
+            case 53:
+                guard self.screens.visible else { return event }
+                self.screens.stop()
             case 49: if !event.isARepeat { self.player.toggle() }
             case 123: self.player.step(-1)
             case 124: self.player.step(1)
@@ -48,8 +55,13 @@ import AppKit
         if let url = urls.first { player.load(url) }
     }
 
+    func applicationDidChangeScreenParameters(_ notification: Notification) { screens.refresh() }
+    func windowDidChangeScreen(_ notification: Notification) { screens.refresh() }
+    func windowWillClose(_ notification: Notification) { screens.stop() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        screens.stop()
         player.saveAndStop()
         guard player.glasses.busy else { return .terminateNow }
         player.glasses.onRelease = {
@@ -79,19 +91,33 @@ import AppKit
         let playback = submenu("Playback")
         for (title,action,key) in [("Play / Pause",#selector(play)," "),("Previous Cue",#selector(previous),"\u{f702}"),
                                    ("Next Cue",#selector(next),"\u{f703}"),("Stop and Return to Start",#selector(reset),"r"),
-                                   ("Blank / Restore Lens",#selector(blank),"b")] {
+                                   ("Blank / Restore All Outputs",#selector(blank),"b")] {
             let item = playback.addItem(withTitle:title,action:action,keyEquivalent:key)
             item.keyEquivalentModifierMask = []
             item.target = self
         }
         let windowMenu = submenu("Window")
+        windowMenu.addItem(withTitle:"Full-Screen Displays…",action:#selector(chooseScreens),keyEquivalent:"d").target = self
+        windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         windowMenu.addItem(withTitle:"Zoom",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
         NSApp.windowsMenu = windowMenu
         return bar
     }
-    @objc func choose() { player.choose() }
-    @objc func showDevice() { player.showDevice = true }
+    @objc func chooseScreens() {
+        guard window.attachedSheet == nil else { return }
+        screens.choose()
+    }
+    @objc func choose() {
+        guard window.attachedSheet == nil else { return }
+        screens.revealControls()
+        player.choose()
+    }
+    @objc func showDevice() {
+        guard window.attachedSheet == nil else { return }
+        screens.revealControls()
+        player.showDevice = true
+    }
     @objc func play() { player.toggle() }
     @objc func previous() { player.step(-1) }
     @objc func next() { player.step(1) }
