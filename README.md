@@ -39,7 +39,9 @@ Choose **Speech** and select an input and language. The script follows the words
 | Mac system default | Use the current macOS input when listening starts. |
 | Named Mac input | Select a built-in mic, wireless receiver or audio interface without changing the system default. The [MacBook mic requires an open lid](https://support.apple.com/en-gb/guide/security/secbbd20b00b/1/web). |
 
-Pause to change the input. The level meter shows incoming audio. If you lose the mic link, reconnect the glasses and press **Space** to resume.
+Pause to change the input. The level meter shows incoming audio. If G2 audio packets stop, the current line stays on screen and the app shows **Recovering G2 mic…**. It retries the remembered mic arm and can refresh the same lens page without blanking it. When audio returns, repeat the highlighted line if you spoke during the gap.
+
+With **Connect automatically** enabled, a full Bluetooth interruption also resumes an active speech session when the remembered pair reconnects. Press **Space** during recovery to cancel listening. Pausing, disconnecting manually or quitting keeps the microphone off. The app never switches to a Mac microphone on its own.
 
 Speech recognition runs locally using [Apple SpeechAnalyzer](https://developer.apple.com/videos/play/wwdc2025/277/). macOS may download a language model on first use. The app does not save recordings or transcripts or send audio to a transcription service.
 
@@ -73,7 +75,7 @@ Optional temple or ring gestures are in **Manage G2**. Tap to play or pause, swi
 ## Troubleshooting
 
 - **The glasses appear but won't connect.** Check that the phone has released Bluetooth, wake both arms near the Mac and rescan. Check the app's Bluetooth permission in System Settings.
-- **The display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**.
+- **The display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**. If recovery keeps repeating, choose **Copy connection log** to capture the timing of the outage, retries and returning audio.
 - **You want to report a problem.** [Open an issue](https://github.com/virtualmagician/G2Prompter/issues) with your macOS version, G2 firmware and a description of what happened. The connection panel can copy a diagnostic log without your script text. Review it before posting.
 
 ## Build and test
@@ -85,9 +87,10 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ./test.sh
 ./test-ui.sh
 ./speech-test.sh
+./mic-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test simulates the two Bluetooth arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
 
 ## Credits and licensing
 

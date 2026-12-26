@@ -35,6 +35,7 @@ import Observation
             if !automatic {
                 retry?.cancel()
                 if autoScan { disconnect() }
+                else if !connected { cancelListening() }
             } else if !busy { startAutomatic() }
         }
     }
@@ -49,9 +50,14 @@ import Observation
         scan(automatic:true)
     }
 
+    private var willReconnect: Bool {
+        automatic && preferred != nil && (!bothArms || preferred?.left != nil) &&
+            !suspended && onRelease == nil && central?.state != .unauthorized &&
+            central?.state != .unsupported
+    }
+
     private func retryIfNeeded() {
-        guard automatic, preferred != nil, !suspended, onRelease == nil,
-              central?.state != .unauthorized, central?.state != .unsupported else { return }
+        guard willReconnect else { return }
         let wait = delay
         delay = min(30,delay*2)
         retry?.cancel()
@@ -115,79 +121,174 @@ import Observation
     @ObservationIgnored private var streamL: CBCharacteristic?
     @ObservationIgnored private var audioSink: (([Int16]) -> Void)?
     @ObservationIgnored private var decoder: G2Audio?
-    @ObservationIgnored private var audioSide: String?
-    @ObservationIgnored private var micSince = 0.0
+    @ObservationIgnored private var mic = MicRecovery()
     @ObservationIgnored private var armSearch = false
-    @ObservationIgnored private var micTx: Bool?
+    @ObservationIgnored private var leftDeadline = Double.infinity
+    @ObservationIgnored private var retryLeftAt = 0.0
+    @ObservationIgnored private var nextDirectAttempt = 0.0
+    @ObservationIgnored private var nextSubscribe = 0.0
     @ObservationIgnored private var micEnabled = false
-    @ObservationIgnored private var micAttempt = 0
+    @ObservationIgnored private var stopPending = false
+    @ObservationIgnored var onMicWaiting: ((String) -> Void)?
     private(set) var micStatus = "Off"
     @ObservationIgnored var onMicLost: (() -> Void)?
     private static let write = CBUUID(string:"00002760-08C2-11E1-9073-0E8AC72E5401")
     private static let notify = CBUUID(string:"00002760-08C2-11E1-9073-0E8AC72E5402")
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
+    func recognitionRestarted() { note("G2 speech recognizer restarting") }
+
     func startMic(_ receive: @escaping ([Int16]) -> Void) -> Bool {
         guard state == .live, let d = G2Audio() else { return false }
         decoder = d
         audioSink = receive
-        audioSide = nil
-        micSince = now
-        micAttempt = 0
+        mic = MicRecovery()
         micStatus = "Requesting stream"
+        nextSubscribe = 0
+        subscribe(now)
+        return true
+    }
+
+    private func subscribe(_ t: Double) {
+        guard t >= nextSubscribe else { return }
+        nextSubscribe = t + 1.5
         if let streamR, !streamR.isNotifying { right?.setNotifyValue(true,for:streamR) }
         if let streamL, !streamL.isNotifying { left?.setNotifyValue(true,for:streamL) }
-        return true
     }
 
     func stopMic() {
         guard audioSink != nil || micEnabled else { return }
         audioSink = nil
         decoder = nil
-        audioSide = nil
+        mic = MicRecovery()
         micStatus = "Off"
-        if armSearch { central?.stopScan(); armSearch = false }
-        micTx = micEnabled ? false : nil
-        pump()
+        if armSearch { central?.stopScan(); armSearch = false; leftStatus = "Released" }
+        if leftDeadline.isFinite, let left {
+            clearMicArm(now)
+            central?.cancelPeripheralConnection(left)
+        }
+        stopPending = micEnabled
+        if stopPending { pump() }
     }
 
-    private func listenForLeft() {
-        guard let central, left == nil, !armSearch, connected, audioSink != nil else { return }
+    private func cancelListening() {
+        guard audioSink != nil else { return }
+        stopMic()
+        onMicLost?()
+    }
+
+    private func connectMicArm(_ peripheral: CBPeripheral, central: CBCentralManager) {
+        if armSearch { central.stopScan(); armSearch = false }
+        left = peripheral
+        leftDeadline = now + 8
+        leftStatus = "Connecting mic"
+        peripheral.delegate = self
+        central.connect(peripheral,options:nil)
+    }
+
+    private func clearMicArm(_ t: Double) {
+        left?.delegate = nil
+        left = nil
+        leftTx = nil
+        leftRx = nil
+        streamL = nil
+        leftReader = Receiver()
+        leftDeadline = .infinity
+        retryLeftAt = t + 0.4
+        leftStatus = "Released"
+        checkStream(t,lost:"Left")
+    }
+
+    private func listenForLeft(_ t: Double) {
+        guard let central, connected, audioSink != nil else { return }
+        if let left {
+            if t >= leftDeadline {
+                clearMicArm(t)
+                central.cancelPeripheralConnection(left)
+                note("Mic arm setup timed out")
+            }
+            return
+        }
+        guard t >= retryLeftAt else { return }
+        // A previously connected arm may be reachable without advertising
+        // its local name. Only reconnect the ID belonging to this pair.
+        if t >= nextDirectAttempt, let preferred, preferred.group == group,
+           preferred.right == right?.identifier, let id = preferred.left {
+            nextDirectAttempt = t + 12
+            if let match = central.retrievePeripherals(withIdentifiers:[id]).first {
+                note("Reconnecting remembered mic arm")
+                connectMicArm(match,central:central)
+                return
+            }
+        }
+        guard !armSearch else { return }
         armSearch = true
         leftStatus = "Looking for mic"
         central.scanForPeripherals(withServices:nil,options:[CBCentralManagerScanOptionAllowDuplicatesKey:true])
     }
 
+    private func checkStream(_ t: Double, lost side: String? = nil) {
+        guard audioSink != nil, mic.expired(at:t,lost:side) else { return }
+        decoder = G2Audio()
+        nextSubscribe = 0
+        micStatus = "Recovering audio"
+        onMicWaiting?("Recovering G2 mic…")
+        note("Mic stream interrupted • \(Int((t - (mic.lastPacket ?? t))*1000)) ms since last packet")
+    }
+
     private func driveMicrophone(_ t: Double) {
         guard let right, let tx, session != nil else { return }
-        if audioSink != nil && session?.live == true {
-            let elapsed = t-micSince
-            if audioSide == nil {
-                if elapsed > 1.2 { listenForLeft() }
-                let ready = streamR?.isNotifying == true || streamL?.isNotifying == true
-                if ready && (micAttempt == 0 || (micAttempt == 1 && elapsed > 4)) { micTx = true }
+        let wanted = audioSink != nil && session?.live == true
+        if wanted {
+            checkStream(t)
+            if mic.side == nil && session?.hidden == false {
+                listenForLeft(t)
+                subscribe(t)
             }
         }
-        guard let enabled = micTx, outbox.isEmpty, right.canSendWriteWithoutResponse,
-              let packet = session?.audioControl(enabled:enabled),
+        guard outbox.isEmpty, right.canSendWriteWithoutResponse else { return }
+        let enabled: Bool
+        if stopPending {
+            stopPending = false
+            enabled = false
+        } else {
+            guard wanted, session?.hidden == false, session?.inFlight == nil,
+                  let action = mic.poll(t,ready:streamR?.isNotifying == true || streamL?.isNotifying == true)
+            else { return }
+            enabled = action == .enable
+            if !enabled {
+                // A plain enable didn't restore packets. Renew the stream
+                // subscriptions and redraw the same frame, never a blank.
+                micStatus = "Recovering audio"
+                onMicWaiting?("Recovering G2 mic…")
+                note("Mic retry • renewing audio notifications")
+                if let streamL, streamL.isNotifying { left?.setNotifyValue(false,for:streamL) }
+                if let streamR, streamR.isNotifying { right.setNotifyValue(false,for:streamR) }
+                nextSubscribe = t + 0.2
+                decoder = G2Audio()
+                if mic.failures <= 2 || left?.state == .connected { session?.refreshPage() }
+            }
+        }
+        guard let packet = session?.audioControl(enabled:enabled),
               let frame = packet.frames(sequence,mtu:right.maximumWriteValueLength(for:.withoutResponse)).first else { return }
         sequence &+= 1
-        micTx = nil
         micEnabled = enabled
-        if enabled { micAttempt += 1; micStatus = "Waiting for audio" }
+        if enabled { micStatus = "Waiting for audio" }
         right.writeValue(frame,for:tx,type:.withoutResponse)
         note("G2 mic \(enabled ? "start" : "stop") #\(packet.magic)")
     }
 
     private func receiveAudio(_ bytes: Data, side: String) {
-        guard let audioSink, micEnabled, audioSide == nil || audioSide == side,
+        guard let audioSink, micEnabled, mic.side == nil || mic.side == side,
               let samples = decoder?.decode(bytes) else { return }
-        if audioSide == nil {
-            audioSide = side
-            if armSearch { central?.stopScan(); armSearch = false }
+        let t = now
+        if mic.side == nil {
+            if armSearch { central?.stopScan(); armSearch = false; leftStatus = "Not needed" }
             micStatus = side + " · streaming"
-            note("Mic stream " + side + " • \(bytes.count) bytes")
+            let gap = mic.lastPacket.map { " • recovered after \(Int((t-$0)*1000)) ms" } ?? ""
+            note("Mic stream " + side + " • \(bytes.count) bytes" + gap)
         }
+        mic.received(side,at:t)
         audioSink(samples)
     }
 
@@ -199,6 +300,7 @@ import Observation
 
     func scan(automatic: Bool = false) {
         guard !busy else { return }
+        if !automatic { cancelListening() }
         retry?.cancel()
         suspended = false
         autoScan = automatic
@@ -212,7 +314,7 @@ import Observation
         rightStatus = "—"
         leftStatus = "—"
         elapsed = 0
-        note("G2 Prompter 0.8.0 • scan")
+        note("G2 Prompter 0.8.1 • scan")
         if let central { centralManagerDidUpdateState(central) }
         else {
             central = CBCentralManager(delegate:self, queue:.main,
@@ -243,12 +345,7 @@ import Observation
             guard id.group == group, id.side == "L", left == nil,
                   preferred?.left == nil || preferred?.left == peripheral.identifier,
                   (data[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue != false else { return }
-            central.stopScan()
-            armSearch = false
-            left = peripheral
-            leftStatus = "Connecting mic"
-            peripheral.delegate = self
-            central.connect(peripheral,options:nil)
+            connectMicArm(peripheral,central:central)
             return
         }
         var pair = groups[id.group] ?? Pair(id:id.group)
@@ -282,6 +379,10 @@ import Observation
     func connect(_ id: String) {
         guard state == .scanning, let p = groups[id], p.ready(bothArms), let central,
               let r = p.right.first else { return }
+        if audioSink != nil && preferred?.matches(group:id, right:r.identifier,
+                left:p.left.first?.identifier, bothArms:bothArms) != true {
+            cancelListening()
+        }
         retry?.cancel()
         autoScan = false
         suspended = false
@@ -314,6 +415,13 @@ import Observation
         if peripheral === left && connected {
             note("Mic arm linked")
             leftStatus = "Connected"
+            leftSequence = 0x40
+            nextLeftSync = now
+            if let right, let preferred, preferred.left == nil, preferred.right == right.identifier {
+                let pair = PreferredG2(group:group,right:right.identifier,left:peripheral.identifier)
+                self.preferred = pair
+                prefs.save(pair,"preferredG2")
+            }
             peripheral.discoverServices(nil)
             return
         }
@@ -343,7 +451,13 @@ import Observation
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if peripheral === left && connected { left = nil; leftStatus = "Unavailable"; return }
+        if peripheral === left && connected {
+            clearMicArm(now)
+            retryLeftAt = now + 2
+            leftStatus = "Unavailable"
+            note("Left arm unavailable" + reason(error))
+            return
+        }
         if peripheral === right || peripheral === left {
             let side = peripheral === right ? "Right" : "Left"
             release(side + " arm could not connect." + reason(error))
@@ -351,13 +465,8 @@ import Observation
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         if peripheral === left && session?.live == true {
-            left = nil
-            streamL = nil
-            if audioSide == "Left" { audioSide = nil; micAttempt = 0; micSince = now-1.25 }
-            leftTx = nil
-            leftRx = nil
-            leftStatus = "Released"
-            note("Left link released. Continuing over the display link.")
+            clearMicArm(now)
+            note("Left link released. Continuing over the display link." + reason(error))
             return
         }
         if peripheral === right || peripheral === left {
@@ -407,11 +516,16 @@ import Observation
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         if characteristic.uuid == Self.stream {
+            guard (peripheral === left && characteristic === streamL) ||
+                  (peripheral === right && characteristic === streamR) else { return }
             let side = peripheral === left ? "Left" : "Right"
             note(side + (characteristic.isNotifying ? " audio ready" : " audio unavailable"))
             if peripheral === left && characteristic.isNotifying {
                 nextLeftSync = now
-                if audioSink != nil && audioSide == nil { micAttempt = 0 }
+                if leftDeadline.isFinite { mic.armReturned(at:now) }
+                leftDeadline = .infinity
+            } else if !characteristic.isNotifying {
+                checkStream(now,lost:side)
             }
             return
         }
@@ -439,7 +553,8 @@ import Observation
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         if characteristic.uuid == Self.stream {
-            if error == nil, let bytes = characteristic.value, peripheral === right || peripheral === left {
+            if error == nil, let bytes = characteristic.value,
+               (peripheral === right && characteristic === streamR) || (peripheral === left && characteristic === streamL) {
                 receiveAudio(bytes,side:peripheral === left ? "Left" : "Right")
             }
             return
@@ -455,11 +570,12 @@ import Observation
         if message.sid == 0xe0, let body = message.body, body[1] == 16 {
             let on = body.child(19)?[1] == 1
             note(on ? "G2 mic enabled" : "G2 mic disabled")
-            if on && audioSink == nil { micTx = false }
+            if on && audioSink == nil { stopPending = true }
         }
         session?.receive(message,now:now)
         if let action = message.gesture, gestures, state == .live, (0...3).contains(action), now-lastEvent > 0.3 {
             lastEvent = now
+            note("Gesture • " + ["tap","previous","next","double tap"][action])
             onGesture?(action)
         }
         pump()
@@ -550,7 +666,7 @@ import Observation
 
     func disconnect() {
         suspended = true
-        if audioSink != nil { stopMic(); onMicLost?() }
+        cancelListening()
         retry?.cancel()
         if state == .closing { return }
         guard session != nil else { release(); return }
@@ -570,16 +686,21 @@ import Observation
             p.delegate = nil
             central?.cancelPeripheralConnection(p)
         }
-        let lostMic = audioSink != nil
+        // Keep the existing speech feed only for an automatic return to the
+        // remembered pair. Pause, manual scan and disconnect cancel it.
+        let resume = audioSink != nil && failure != nil && willReconnect
         micEnabled = false
-        micTx = nil
-        audioSink = nil
-        decoder = nil
+        stopPending = false
+        decoder = resume ? G2Audio() : nil
         streamL = nil
         streamR = nil
-        audioSide = nil
+        mic = MicRecovery()
+        nextSubscribe = 0
+        leftDeadline = .infinity
+        retryLeftAt = 0
+        nextDirectAttempt = 0
         armSearch = false
-        micStatus = "Off"
+        micStatus = resume ? "Waiting for G2" : "Off"
         if let failure { diagnostics.append(failure) }
         if rightStatus == "Connected" || rightStatus == "Connecting" { rightStatus = "Released" }
         if leftStatus == "Connected" || leftStatus == "Connecting" { leftStatus = "Released" }
@@ -598,7 +719,8 @@ import Observation
         autoScan = false
         state = failure == nil ? .idle : .failed
         detail = failure ?? "Preview only"
-        if lostMic { onMicLost?() }
+        if resume { onMicWaiting?("Reconnecting G2…") }
+        else { cancelListening() }
         if failure != nil { retryIfNeeded() }
         onRelease?()
         onRelease = nil

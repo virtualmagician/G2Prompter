@@ -39,6 +39,7 @@ struct G2Session {
         var packet: Packet
         var time: Double
         var frame: LensFrame
+        var refreshOnly: Bool
     }
     var desired: LensFrame
     private(set) var acknowledged: LensFrame?
@@ -52,6 +53,7 @@ struct G2Session {
     private var stage = Op.sync
     private var magic = 32
     private var retried = false
+    private var refreshRequested = false
     private var lastBeat = 0.0
     private var missedBeats = 0
     private var name = "promptA"
@@ -78,6 +80,12 @@ struct G2Session {
         let packet = Packet.hub(15,magic,18,enabled ? [8,1] : [8,0])
         magic = magic == 255 ? 1 : magic + 1
         return packet
+    }
+
+    /// Reissue the latest text and shading, including an intentional blank.
+    /// Keep the existing page visible while waiting for its replacement.
+    mutating func refreshPage() {
+        if live && !hidden { refreshRequested = true }
     }
 
     mutating func close() {
@@ -141,6 +149,12 @@ struct G2Session {
             if missedBeats >= 2 { failure = "G2 stopped answering heartbeats." }
         case .update, .rebuild:
             if ok { acknowledged = sent.frame; stage = .update }
+            else if sent.refreshOnly {
+                // A best-effort audio recovery redraw must not tear down
+                // a healthy display. Rebuild on the next actual text change.
+                name = name == "promptA" ? "promptB" : "promptA"
+                stage = .update
+            }
             else if sent.op == .update { stage = .rebuild }
             else { failure = "G2 didn’t accept the new text (\(status))." }
         case .shutdown: closed = true
@@ -159,16 +173,17 @@ struct G2Session {
         } else if let shown = acknowledged {
             if now - lastBeat >= 4 { op = .heartbeat }
             // All rows advance together. A single text update addresses only one region.
-            else if stage == .rebuild { op = .rebuild }
+            else if stage == .rebuild || refreshRequested { op = .rebuild }
             else if shown != desired { op = desired.canReplaceText(of:shown) ? .update : .rebuild }
             else { return nil }
         } else { op = stage }
+        let refreshOnly = op == .rebuild && refreshRequested && stage != .rebuild && desired == acknowledged
         let p: Packet
         switch op {
         case .sync: p = initial.removeFirst()
         case .dashboard: p = .dashboard
         case .create, .rebuild:
-            if op == .rebuild { name = name == "promptA" ? "promptB" : "promptA" }
+            if op == .rebuild { refreshRequested = false; name = name == "promptA" ? "promptB" : "promptA" }
             p = .page(magic,desired,name:name,create:op == .create)
         case .update: p = .update(magic,name:name,text:desired.text)
         case .heartbeat:
@@ -177,7 +192,7 @@ struct G2Session {
         case .shutdown, .clearOldPage: p = .hub(9,magic,11,[])
         }
         if p.sid == 0xe0 { magic = magic == 255 ? 1 : magic + 1 }
-        inFlight = .init(op:op, packet:p, time:now, frame:desired)
+        inFlight = .init(op:op, packet:p, time:now, frame:desired, refreshOnly:refreshOnly)
         lastTransmission = now
         return p
     }

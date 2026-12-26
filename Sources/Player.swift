@@ -72,6 +72,11 @@ import UniformTypeIdentifiers
     init() {
         settings = prefs.layout
         voice.glasses = glasses
+        glasses.onMicWaiting = { [weak self] message in self?.voice.waitingForMic(message) }
+        voice.onRecognizerRestart = { [weak self] in
+            self?.glasses.recognitionRestarted()
+            self?.follower.resetInput()
+        }
         glasses.onMicLost = { [weak self] in self?.voice.lostMic() }
         voice.onPhrase = { [weak self] phrase in self?.heard(phrase) }
         voice.onStopped = { [weak self] in self?.stopTimer() }

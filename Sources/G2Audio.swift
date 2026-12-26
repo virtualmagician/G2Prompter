@@ -1,6 +1,57 @@
 import Foundation
 import LC3
 
+/// Driven by decoded packets, including silent audio. Never infer a dropout
+/// from volume or from a pause in recognition.
+struct MicRecovery {
+    enum Action: Equatable { case enable, reset }
+    static let gap = 1.25
+    private(set) var side: String?
+    private(set) var lastPacket: Double?
+    private(set) var failures = 0
+    private var next = 0.0
+    private var resetPending = false
+
+    mutating func received(_ side: String, at now: Double) {
+        self.side = side
+        lastPacket = now
+        next = now + Self.gap
+        resetPending = false
+        failures = 0
+    }
+
+    mutating func expired(at now: Double, lost: String? = nil) -> Bool {
+        guard let side, lost == side || now >= next else { return false }
+        self.side = nil
+        next = now
+        return true
+    }
+
+    /// An enable sent while the mic arm was missing might never have
+    /// reached it. Don't wait for the previous retry interval to expire.
+    mutating func armReturned(at now: Double) {
+        guard side == nil, resetPending else { return }
+        resetPending = false
+        next = now
+    }
+
+    /// Send an enable first. If no packets arrive, cycle the mic, allow
+    /// notifications to settle and retry with capped delays. A busy channel
+    /// never consumes a retry. Only valid audio can end recovery.
+    mutating func poll(_ now: Double, ready: Bool) -> Action? {
+        guard side == nil, ready, now >= next else { return nil }
+        if resetPending {
+            resetPending = false
+            next = now + 0.35
+            return .reset
+        }
+        next = now + [2.0, 3.0, 5.0, 8.0][min(failures,3)]
+        failures = min(failures+1,4)
+        resetPending = true
+        return .enable
+    }
+}
+
 /// Raw STREAM values carry 10 ms frames at 16 kHz, with optional metadata
 /// after the five-frame payload. Retain codec state only for this mic session.
 final class G2Audio {

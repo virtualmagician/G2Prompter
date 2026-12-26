@@ -25,6 +25,28 @@ import LC3
         precondition(decoder.decode(packet + Data([0,0,0,0,2]))?.count == 1600)
         precondition(decoder.decode(packet + Data([1,2,3])) == nil)
         print("PASS  LC3 mic • 16 kHz PCM, packet counter, duplicate rejection, loss concealment and explicit off")
+        var mic = MicRecovery()
+        precondition(mic.poll(0,ready:false) == nil && mic.poll(0,ready:true) == .enable)
+        mic.received("Left",at:0.05)
+        precondition(!mic.expired(at:0.4,lost:"Right"))
+        precondition(!mic.expired(at:1.29))
+        precondition(mic.expired(at:1.31))
+        precondition(mic.poll(1.31,ready:true) == .enable)
+        precondition(mic.poll(3.32,ready:true) == .reset)
+        precondition(mic.poll(3.4,ready:true) == nil && mic.poll(3.68,ready:true) == .enable)
+        mic.armReturned(at:3.7)
+        precondition(mic.poll(3.71,ready:true) == .enable)
+        mic.received("Left",at:3.75)
+        precondition(mic.expired(at:3.8,lost:"Left"))
+        precondition(mic.poll(3.8,ready:true) == .enable)
+        var commands = 0
+        for i in 0..<6000 {
+            if mic.poll(4+Double(i)/100,ready:true) != nil { commands += 1 }
+        }
+        precondition((10...20).contains(commands))
+        mic.received("Right",at:70)
+        precondition(mic.side == "Right" && mic.failures == 0 && mic.poll(70.5,ready:true) == nil)
+        print("PASS  Mic packet deadline, backoff, immediate arm return and alternate audio side")
         let url = URL(fileURLWithPath:"Resources/Night Sky.srt")
         let first = Player()
         first.load(url)

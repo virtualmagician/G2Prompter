@@ -125,12 +125,20 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     var isG2: Bool { input == "glasses" }
     var inputLabel: String { inputs.first(where:{ $0.id == input })?.name ?? "Unavailable" }
     func refresh() { inputs = AudioChoice.menu() }
+    func waitingForMic(_ message: String) {
+        guard isG2, cleanup != nil else { return }
+        status = message
+        recovering = true
+        level = 0
+        listening = false
+    }
     func lostMic() {
         if isG2 && cleanup != nil { fail("G2 link lost. Press Play after the glasses reconnect.") }
     }
 
     private(set) var status = "Mic off"
     private(set) var listening = false
+    private(set) var recovering = false
     private(set) var level: Float = 0
     private(set) var failure: String?
     private(set) var languages = ["en_US"]
@@ -141,6 +149,9 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
     @ObservationIgnored private var job: Task<Void,Never>?
     @ObservationIgnored private var watchdog: Task<Void,Never>?
     @ObservationIgnored private var cleanup: (() -> Void)?
+    @ObservationIgnored private var finishInput: (() -> Void)?
+    @ObservationIgnored private var g2Feed: (([Int16]) -> Void)?
+    @ObservationIgnored var onRecognizerRestart: (() -> Void)?
     @ObservationIgnored private var lastInput: Double = 0
     @ObservationIgnored var onPhrase: ((Phrase) -> Void)?
     @ObservationIgnored var onStopped: (() -> Void)?
@@ -160,12 +171,28 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         let id = generation
         job = Task { [weak self] in
             guard let self else { return }
-            do {
-                if #available(macOS 26, *) { try await self.run(id) }
-                else { throw VoiceError("Speech timing requires macOS 26 or later.") }
-                if !Task.isCancelled { throw VoiceError("Speech recognition ended. Press Play to resume.") }
-            } catch {
-                if id == self.generation && !Task.isCancelled { self.fail(error.localizedDescription) }
+            var restarts: [Double] = []
+            while !Task.isCancelled && id == self.generation {
+                do {
+                    if #available(macOS 26, *) { try await self.run(id) }
+                    else { throw VoiceError("Speech timing requires macOS 26 or later.") }
+                    throw VoiceError("Speech recognition ended. Press Play to resume.")
+                } catch {
+                    guard id == self.generation, !Task.isCancelled else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    restarts.removeAll { now - $0 > 60 }
+                    // Only restart a previously opened G2 session. Setup and
+                    // permission errors must remain actionable.
+                    guard self.isG2, self.cleanup != nil, restarts.count < 3 else {
+                        self.fail(error.localizedDescription)
+                        return
+                    }
+                    restarts.append(now)
+                    self.g2Feed = nil
+                    self.waitingForMic("Restarting speech…")
+                    self.onRecognizerRestart?()
+                    try? await Task.sleep(for:.milliseconds(400 * restarts.count))
+                }
             }
         }
     }
@@ -176,9 +203,14 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         job = nil
         watchdog?.cancel()
         watchdog = nil
-        cleanup?()
+        g2Feed = nil
+        finishInput?()
+        finishInput = nil
+        let release = cleanup
         cleanup = nil
+        release?()
         status = "Mic off"
+        recovering = false
         level = 0
         listening = false
     }
@@ -194,6 +226,7 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         level = min(1,sqrt(peak)*1.8)
         if !listening {
             listening = true
+            recovering = false
             status = isG2 ? "Listening · G2" : "Listening"
         }
     }
@@ -222,18 +255,24 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         try await analyzer.prepareToAnalyze(in:format)
         try Task.checkCancellation()
         let (stream,feed) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy:.bufferingNewest(128))
+        finishInput = { feed.finish() }
+        defer {
+            if id == generation { finishInput = nil }
+            feed.finish()
+            Task { await analyzer.cancelAndFinishNow() }
+        }
         try await analyzer.start(inputSequence:stream)
         try Task.checkCancellation()
         lastInput = ProcessInfo.processInfo.systemUptime
         if isG2 {
             status = "Opening G2 mic…"
-            guard let glasses, glasses.state == .live else {
+            guard let glasses, cleanup != nil || glasses.state == .live else {
                 throw VoiceError("Wait for the G2 display to connect, then press Play.")
             }
             guard format.sampleRate == 16_000 && format.channelCount == 1 && format.commonFormat == .pcmFormatInt16 else {
                 throw VoiceError("Choose a speech language that accepts 16 kHz mono input.")
             }
-            guard glasses.startMic({ [weak self] samples in
+            g2Feed = { [weak self] samples in
                 guard let self, self.generation == id,
                       let pcm = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(samples.count)),
                       let dest = pcm.int16ChannelData?[0] else { return }
@@ -242,11 +281,15 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
                 let peak = samples.reduce(Float(0)) { max($0,abs(Float($1))) } / 32768
                 self.meter(peak)
                 feed.yield(AnalyzerInput(buffer:pcm))
-            }) else { throw VoiceError("Unable to start the glasses microphone.") }
-            cleanup = { [weak glasses] in
-                glasses?.stopMic()
-                feed.finish()
-                Task { await analyzer.cancelAndFinishNow() }
+            }
+            if cleanup == nil {
+                guard glasses.startMic({ [weak self] samples in
+                    guard let self, self.generation == id else { return }
+                    self.g2Feed?(samples)
+                }) else { throw VoiceError("Unable to start the glasses microphone.") }
+                cleanup = { [weak glasses] in glasses?.stopMic() }
+            } else if glasses.state != .live {
+                waitingForMic("Reconnecting G2…")
             }
         } else {
             status = "Allow microphone…"
@@ -261,20 +304,17 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
                     self.meter(peak)
                 }
             }
-            cleanup = {
-                mic.stop()
-                Task { await analyzer.cancelAndFinishNow() }
-            }
+            cleanup = { mic.stop() }
             lastInput = ProcessInfo.processInfo.systemUptime
             mic.start()
-        }
-        watchdog = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for:.seconds(2))
-                guard !Task.isCancelled, let self, self.generation == id else { return }
-                if ProcessInfo.processInfo.systemUptime-self.lastInput > (self.isG2 ? 12 : 4) {
-                    self.fail(self.isG2 ? "No G2 audio. Wake both arms, then retry or select a Mac input." : "No audio from this microphone. Check the input and try again.")
-                    return
+            watchdog = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for:.seconds(2))
+                    guard !Task.isCancelled, let self, self.generation == id else { return }
+                    if ProcessInfo.processInfo.systemUptime-self.lastInput > 4 {
+                        self.fail("No audio from this microphone. Check the input and try again.")
+                        return
+                    }
                 }
             }
         }

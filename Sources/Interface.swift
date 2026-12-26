@@ -137,10 +137,10 @@ private struct SpeechProgress: View {
     let p: Player
     var body: some View {
         HStack(spacing:10) {
-            Image(systemName:p.voice.listening ? "mic.fill" : "mic.slash")
+            Image(systemName:p.voice.recovering ? "arrow.triangle.2.circlepath" : p.voice.listening ? "mic.fill" : "mic.slash")
                 .foregroundStyle(p.voice.listening ? Color.mintLight : Color.hint)
             Text(p.speechEnded ? "End of script" : p.voice.status)
-                .foregroundStyle(p.playing ? Color.mintLight : Color.hint)
+                .foregroundStyle(p.voice.recovering ? Color.orange : p.playing ? Color.mintLight : Color.hint)
             HStack(spacing:2) {
                 ForEach(0..<12,id:\.self) { i in
                     Capsule().fill(Float(i)/12 < p.voice.level ? Color.mintLight : Color.rule)
@@ -408,7 +408,8 @@ private struct Inspector: View {
                         Picker("Language",selection:Binding(get:{ p.voice.language },set:{ p.voice.language = $0 })) {
                             ForEach(p.voice.languages,id:\.self) { id in Text(Voice.label(id)).tag(id) }
                         }.disabled(p.playing)
-                        Text(p.voice.failure ?? (p.playing ?
+                        Text(p.voice.failure ?? (p.voice.recovering ?
+                             "Keep the glasses awake. Listening resumes automatically. Press Space to cancel." : p.playing ?
                              "Read the bright line. Pause to stop listening or change inputs." :
                              "Press Space to listen. The script follows your words and waits when you pause."))
                             .font(.system(size:12)).foregroundStyle(p.voice.failure == nil ? Color.hint : Color.orange)

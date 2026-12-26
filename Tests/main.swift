@@ -137,6 +137,18 @@ ack(&session,rebuild)
 precondition(session.acknowledged == session.desired && session.live)
 precondition(session.log.last!.contains("OK (6)"))
 let started = session
+var recoveryPage = session
+let kept = recoveryPage.acknowledged
+recoveryPage.refreshPage()
+let redraw = advance(&recoveryPage)
+precondition(redraw.body?[1] == 7 && recoveryPage.inFlight?.frame == kept)
+ack(&recoveryPage,redraw,11)
+precondition(recoveryPage.live && recoveryPage.acknowledged == kept && recoveryPage.poll(now+0.1) == nil)
+recoveryPage.refreshPage()
+let redrawAgain = advance(&recoveryPage)
+ack(&recoveryPage,redrawAgain)
+precondition(recoveryPage.live && recoveryPage.acknowledged == kept)
+print("PASS  A recovery refresh preserves an intentional blank and a rejected refresh keeps the display alive")
 let flow = Script(lines:track.lines,settings:Settings())
 let migrated = try JSONDecoder().decode(Settings.self,from:Data(#"{"columns":34,"rows":3,"position":"middle","marker":true,"preview":true,"gap":"brief","lead":0,"rate":1,"loop":false}"#.utf8))
 precondition(migrated.reading.enabled && migrated.reading.count == 8 && migrated.columns == 34)

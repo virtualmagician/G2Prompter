@@ -9,7 +9,7 @@ struct DevicePanel: View {
         VStack(alignment:.leading,spacing:17) {
             HStack(spacing:11) {
                 Image(systemName:"eyeglasses").font(.system(size:25)).foregroundStyle(Color.mintLight)
-                Text("Even Realities G2  ·  0.8.0").font(.title2.bold())
+                Text("Even Realities G2  ·  0.8.1").font(.title2.bold())
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
