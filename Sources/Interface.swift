@@ -192,6 +192,8 @@ private struct Transport: View {
 private struct CueList: View {
     @Bindable var player: Player
     var body: some View {
+        // Read the script in this body so lazy rows never capture a stale array.
+        let lines = player.script.lines
         VStack(spacing:8) {
             HStack {
                 SectionTag("Script")
@@ -206,7 +208,7 @@ private struct CueList: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing:2) {
-                        ForEach(Array(player.script.lines.enumerated()),id:\.element.id) { idx,line in
+                        ForEach(Array(lines.enumerated()),id:\.element.id) { idx,line in
                             let active = player.view.current == idx
                             Button { player.jump(idx) } label: {
                                 HStack(spacing:12) {
@@ -238,7 +240,6 @@ private struct CueList: View {
                     if player.follow { proxy.scrollTo(idx,anchor:.center) }
                 }
                 .onChange(of:player.follow) { _,on in if on { proxy.scrollTo(player.pageIndex,anchor:.center) } }
-                .onChange(of:player.revision) { _,_ in proxy.scrollTo(0,anchor:.top) }
             }
         }.frame(minHeight:87)
     }
@@ -267,7 +268,9 @@ private struct Monitor: View {
                     .frame(width:lensWidth,height:lensWidth / 2)
                 Transport(p:player).padding(.top,13).padding(.bottom,16)
                 Divider().padding(.bottom,15)
-                CueList(player:player)
+                // Scroll targets reuse numeric indices across files. A fresh scroll
+                // container drops the prior file's cached rows and scroll anchors.
+                CueList(player:player).id(player.revision).id(player.speaking)
             }
         }.padding(.horizontal,22).padding(.top,16).padding(.bottom,14)
     }

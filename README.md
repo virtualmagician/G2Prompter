@@ -70,10 +70,11 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ```sh
 ./build.sh
 ./test.sh
+./test-ui.sh
 ./speech-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test renders two scripts in an offscreen window and checks that the cue list refreshes when switching files. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. It needs no microphone or glasses.
 
 ## Credits and licensing
 
