@@ -42,7 +42,7 @@ import Observation
         }
         disconnect()
         isG1 = value
-        gestures = value ? prefs.flag("g1Gestures",fallback:true) : prefs.flag("gestures")
+        gestures = value ? prefs.flag("g1Gestures") : prefs.flag("gestures")
         prefs.defaults.set(value,forKey:"selectedG1")
         preferred = prefs.read(value ? "preferredG1" : "preferredG2")
         delay = 2
@@ -119,7 +119,7 @@ import Observation
     private(set) var group = ""
     private(set) var diagnostics: [String] = []
     var gestures = Preferences().flag("selectedG1")
-        ? Preferences().flag("g1Gestures",fallback:true) : Preferences().flag("gestures") {
+        ? Preferences().flag("g1Gestures") : Preferences().flag("gestures") {
         didSet {
             prefs.defaults.set(gestures,forKey:isG1 ? "g1Gestures" : "gestures")
             if !gestures { g1?.cancelTap() }
@@ -639,15 +639,19 @@ import Observation
                 release("G1 notifications unavailable." + reason(error)); return
             }
             if g1 == nil, state == .opening, leftRx?.isNotifying == true, rx?.isNotifying == true {
-                g1 = G1Session()
-                g1NextReport = now + 10
+                // In the open case both arms can subscribe well before the
+                // wearer puts the glasses on. Keep the links while they wake.
+                let t = now
+                g1 = G1Session(readyAt:t + 2.5)
+                deadline = t + 80
+                g1NextReport = t + 10
                 g1AudioPackets = 0
                 g1CueAdvances = 0
                 g1BlockedAt = nil
                 lastEvent = -.infinity
                 leftReplies = 0
                 rightReplies = 0
-                detail = "Opening the G1 text page…"
+                detail = "Both arms linked. Put on your G1 while the first page opens…"
                 note("G1 notifications enabled on both arms")
                 pump()
             }
@@ -759,7 +763,10 @@ import Observation
         }
         if t > deadline {
             if isG1 {
-                release(state == .closing ? nil : "G1 timed out. Wake both arms and disconnect any other G1 app.")
+                let message = g1 == nil
+                    ? "G1 timed out. Release other phone connections and try connecting with the glasses in their open case."
+                    : "G1 didn’t confirm the first page. Put the glasses on and try connecting again."
+                release(state == .closing ? nil : message)
             } else if state == .connecting {
                 if rightStatus == "Connecting" {
                     rightStatus = "Timed out"

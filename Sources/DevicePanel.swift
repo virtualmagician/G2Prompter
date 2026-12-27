@@ -22,7 +22,7 @@ struct DevicePanel: View {
                     Text("G1").tag(true)
                 }.pickerStyle(.segmented)
                 if g.isG1 {
-                    Text("Release the glasses from other apps. Wake both G1 arms and keep them near this Mac. Both arms are needed for text. The right arm carries audio.")
+                    Text("Disconnect other G1 apps. If needed, connect with the glasses in the open case, then put them on when both arms link. The right arm carries audio.")
                         .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
                 } else {
                     Text("Disconnect the phone app and wake the glasses near this Mac. Choose Both arms for the G2 microphone. For the display alone, the right arm drives both lenses.")
@@ -93,9 +93,17 @@ struct DevicePanel: View {
                     .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
             }
             Toggle(g.isG1 ? "Use temple gestures" : "Use temple or ring gestures",isOn:$g.gestures).toggleStyle(.switch).controlSize(.small)
-            Text(g.isG1 ? "Tap either side to play or pause. Double-tap to blank or restore. Blanking leaves playback and listening unchanged." :
-                 "Tap to play or pause. Swipe to change cues. Double-tap to blank or restore text.")
-                .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
+            Group {
+                if g.isG1 {
+                    if g.gestures {
+                        Text("Tap to play or pause. Double-tap to blank or restore. If text overlaps or Even AI appears, turn off gestures for plain text.")
+                    } else {
+                        Text("Plain text is recommended for G1. With this panel closed, press Space to play or pause and B to blank or restore. Speech following still works.")
+                    }
+                } else {
+                    Text("Tap to play or pause. Swipe to change cues. Double-tap to blank or restore text.")
+                }
+            }.font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
             if !g.diagnostics.isEmpty {
                 HStack {
                     Text((g.state == .failed ? g.diagnostics.dropLast().last : g.diagnostics.last) ?? "").lineLimit(2).font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)

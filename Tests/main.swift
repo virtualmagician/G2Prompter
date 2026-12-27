@@ -464,3 +464,53 @@ do {
     precondition(g.live && g.canEnableMic)
     print("PASS  G1 Even AI hold cancels a pending tap and recovers if the release event is lost")
 }
+
+// Plain G1 pages stay full width through setup, refresh and gesture changes.
+do {
+    var g = G1Session(readyAt:2.5)
+    func send(_ t: Double, _ text: String = "cue", gestures: Bool = false) -> G1Session.Write? {
+        g.poll(t,text:text,gestures:gestures,mtu:185,leftReady:true,rightReady:true)
+    }
+    let ack = Data([0x4e,0xc9])
+    precondition(send(2.4) == nil)
+    precondition(send(2.5)!.left && !send(2.6)!.left)
+    for t in [2.8,4.3,5.8] {
+        let missed = send(t)!
+        precondition(missed.left && missed.data[4] == 0x71)
+    }
+    precondition(send(7.3) == nil && g.failure == nil && !g.live && !g.canEnableMic)
+    precondition(send(9.2) == nil)
+    precondition(send(9.4)!.left && !send(9.5)!.left)
+    let left = send(9.7,"current")!
+    precondition(left.left && left.data[4] == 0x71 && left.data.dropFirst(9) == Data("current".utf8))
+    precondition(g.receive(ack,left:true))
+    let right = send(9.8,"current")!
+    precondition(!right.left && right.data == left.data)
+    precondition(!g.receive(Data([0x4e,0xc9,0,1,0]),left:false))
+    precondition(g.receive(ack,left:false) && g.canEnableMic)
+    precondition(send(14.1,"current") == nil)
+    func both(_ t: Double, _ gestures: Bool, _ status: UInt8) {
+        for side in [true,false] {
+            let packet = send(t,"current",gestures:gestures)!
+            precondition(packet.left == side && packet.data[4] == status)
+            precondition(g.receive(ack,left:side))
+        }
+    }
+    both(14.2,true,0x71)
+    both(14.4,true,0x51)
+    both(14.5,false,0x71)
+    precondition(send(15.1,"current") == nil && !g.doubleTap(at:15.2))
+    g.reopen(at:15.3)
+    both(15.6,false,0x71)
+    for side in [true,false] {
+        let beat = send(17.6,"current")!
+        precondition(beat.left == side && beat.data.first == 0x25)
+    }
+    // Ordinary post-startup faults still trigger normal recovery.
+    for t in [18.0,19.5,21.0] {
+        let lost = send(t,"next")!
+        precondition(lost.left && lost.data.first == 0x4e)
+    }
+    precondition(send(22.5,"next") == nil && g.failure != nil)
+    print("PASS  G1 plain mode retries waking lenses, ignores stale replies and cancels manual redraws")
+}

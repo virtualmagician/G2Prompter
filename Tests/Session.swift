@@ -88,8 +88,15 @@ import LC3
         third.settings.speechMode = true
         precondition(third.pageIndex == 23 && !third.voice.listening)
         let g2Settings = third.settings
+        UserDefaults.standard.removeObject(forKey:"g1Gestures")
         third.glasses.selectG1(true)
+        precondition(!third.glasses.gestures)
+        UserDefaults.standard.removeObject(forKey:"g1Gestures")
+        precondition(!Glasses().gestures)
+        third.glasses.gestures = true
+        precondition(Glasses().gestures)
         third.glasses.gestures = false
+        print("PASS  G1 defaults to plain text on selection and launch, and preserves explicit opt-in")
         third.saveAndStop()
         let g1 = Player()
         precondition(g1.glasses.isG1 && !g1.glasses.gestures && g1.pageIndex == 23)

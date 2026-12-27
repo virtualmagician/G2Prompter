@@ -71,6 +71,7 @@ struct G1Session {
         var chunk: Data { chunks[index] }
     }
     private var page: Page?
+    private var setupAfter: Double
     private var setupLeft = true
     private var setupRight = true
     private var settleUntil = 0.0
@@ -89,6 +90,10 @@ struct G1Session {
     private var tapDue: Double?
     private var lastDouble = -Double.infinity
     var canEnableMic: Bool { live && (page == nil || page?.leftOnly == true) && shown != nil }
+
+    init(readyAt: Double = 0) {
+        setupAfter = readyAt
+    }
 
     // Keep the whole page within the 480-byte G1 buffer. Never split a UTF-8
     // scalar at the BLE write limit. Header fields 5 and 6 are position zero.
@@ -203,7 +208,7 @@ struct G1Session {
                        leftReady: Bool, rightReady: Bool, micActive: Bool = false) -> Write? {
         guard failure == nil else { return nil }
         if setupLeft || setupRight {
-            guard setupLeft ? leftReady : rightReady else { return nil }
+            guard t >= setupAfter, setupLeft ? leftReady : rightReady else { return nil }
             let left = setupLeft
             if left { setupLeft = false } else { setupRight = false }
             settleUntil = t + 0.12
@@ -216,6 +221,15 @@ struct G1Session {
             // block the microphone behind a full text timeout on reopen.
             let opening = p.surface == .primer || surface == .primer
             guard t - sent >= (opening && !p.left && retries == 0 ? 0.55 : 1.4) else { return nil }
+            if !live && retries == 2 {
+                // Retry initial setup until the connection owner's deadline.
+                // Keep the sequence advancing so a late right reply from
+                // the previous page cannot complete the new one.
+                let next = sequence
+                self = G1Session(readyAt:t + 2)
+                sequence = next
+                return nil
+            }
             retry("G1 \(p.left ? "left" : "right") lens did not acknowledge text.")
             if failure != nil { return nil }
         }

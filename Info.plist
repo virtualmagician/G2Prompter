@@ -7,7 +7,7 @@
 <key>CFBundleIdentifier</key><string>com.marcotempest.G2Prompter</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.9.0</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleVersion</key><string>14</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Discover both arms of your Even G1 or G2 and send the rehearsal text you select to the glasses.</string>

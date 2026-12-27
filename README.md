@@ -8,7 +8,7 @@ Unzip the download, drag **G2 Prompter** into **Applications**, then open it. Th
 
 ![G2 Prompter in Speech mode with the glasses microphone selected and eight lines of the Night Sky script. The third line is brightest.](docs/images/speech.png)
 
-**G1 support is in the Mac source starting with version 0.9.0.** The 0.8.2 download supports G2 only. To use G1, see [Build and test](#build-and-test).
+**Using an Even G1?** [Connect both arms](#connect-an-even-g1) and keep temple gestures off for the clearest display. Voice following works in plain text mode.
 
 ## First rehearsal with G2
 
@@ -23,13 +23,15 @@ The app remembers the last connected pair of glasses and retries after unexpecte
 ## Connect an Even G1
 
 1. Release the glasses from other apps and wake both arms near your Mac. Open **Glasses Connection** with **⌘K**. If a G2 is connected, click **Disconnect** first.
-2. Select **G1**, then **Scan for G1**. Click **Connect** when the matching left and right arms appear. The Mac remembers each model’s pair separately. Switching models pauses playback and keeps the current cue and saved G2 layout.
+2. Select **G1**, then **Scan for G1**. Click **Connect** when the matching left and right arms appear. If the glasses are in their open case, put them on when both arms link. The app allows up to 80 seconds for the lenses to confirm the first page after notifications start.
 3. Choose **SRT timestamps** or **Speech**. For voice tracking, select **Even G1 glasses** or a Mac input, then press **Space**. With the glasses mic selected, **Listening · G1** confirms audio is arriving from the right arm. If audio drops, the app retries automatically. Repeat any words spoken during the gap.
-4. Check **Use temple gestures** in **Manage G1**. Tap either temple once to play or pause. Double-tap to blank or restore the display. Blanking leaves playback and listening unchanged. Pause to stop the microphone.
+4. Leave **Use temple gestures** off for plain text, the default for new G1 setups. Close the connection panel and press **Space** to play or pause and **B** to blank or restore the display. Blanking leaves playback and listening unchanged. Pause to stop the microphone.
+
+The Mac remembers each model’s pair and gesture preference separately. Switching models pauses playback and keeps the current cue and saved G2 layout.
 
 G1 shows five lines with a **>** marker on the reading line. While paused, the latest battery reading takes the place of a context line in the Mac preview and lenses. **L** and **R** identify the reporting arms if their readings differ. The case percentage appears when available. Full-screen Mac outputs keep all five script lines. Blanking hides the text and charge readout on the lenses.
 
-If a long touch opens Even AI, release the temple to return to your cue. **Manage G1 → Refresh G1 display** redraws both lenses without disconnecting. Check both lenses, taps and speech tracking with your glasses before a performance.
+**Optional temple controls.** Enable **Manage G1 → Use temple gestures** to tap either side for play or pause and double-tap to blank or restore. On some G1 glasses this mode can cause overlapping text or an Even AI message on the left lens. Turn gestures off to return to plain text. If needed, click **Refresh G1 display** to redraw both lenses without disconnecting.
 
 ## Use one or more full-screen displays
 
@@ -91,7 +93,8 @@ Optional temple or ring gestures are in **Manage G2**. Tap to play or pause, swi
 ## Troubleshooting
 
 - **The glasses appear but won't connect.** Check that the phone has released Bluetooth, wake both arms near the Mac and rescan. Check the app's Bluetooth permission in System Settings.
-- **The display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**. If recovery keeps repeating, choose **Copy connection log** to capture the timing of the outage, retries and returning audio.
+- **Both G1 arms appear but drop during setup.** Disconnect other G1 apps and, if needed, temporarily turn off Bluetooth on the phone. Place the G1 in its open charging case near the Mac. Connect from the Mac, then put the glasses on as soon as both arms link. You can cancel while waiting for the first page.
+- **The G2 display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**. If recovery keeps repeating, choose **Copy connection log** to capture the timing of the outage, retries and returning audio.
 - **You want to report a problem.** [Open an issue](https://github.com/virtualmagician/G2Prompter/issues) with your macOS version, glasses model, firmware and a description of what happened. The connection panel can copy a diagnostic log without your script text. Review it before posting.
 
 ## Build and test
@@ -106,7 +109,7 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ./mic-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The G1 tests cover model switching, battery reports, taps, display recovery, microphone loss and reconnects. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test checks startup on both simulated arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The G1 tests cover plain text, delayed first-page replies, model switching, battery reports, taps, display recovery, microphone loss and reconnects. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test checks startup on both simulated arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
 
 ## Credits and licensing
 

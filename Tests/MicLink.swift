@@ -54,6 +54,7 @@ final class CBService {
     var stream: CBCharacteristic { services![0].characteristics![2] }
     var rx: CBCharacteristic { services![0].characteristics![1] }
     var uart = [Data]()
+    var unansweredPages = 0
     var audioSequence: UInt8 = 0
     var g1Text: [Data] { uart.filter { $0.first == 0x4e } }
     var g1Controls: [UInt8] { uart.filter { $0.first == 0x0e }.map { $0[1] } }
@@ -82,6 +83,7 @@ final class CBService {
             let response: Data
             switch bytes[0] {
             case 0x4e:
+                if unansweredPages > 0 { unansweredPages -= 1; return }
                 response = Data([0x4e,bytes[3]+1 == bytes[2] ? 0xc9 : 0xcb,bytes[1],bytes[2],bytes[3]])
             case 0x0e: response = Data([0x0e,0xc9,bytes[1]])
             default: response = Data([bytes[0],0xc9])
@@ -280,10 +282,17 @@ final class CBService {
                 g.peripheral(arm,didDiscoverServices:nil)
                 g.peripheral(arm,didDiscoverCharacteristicsFor:arm.services![0],error:nil)
             }
-            try await wait { g.connected }
+            try await wait(13) { g.connected }
             precondition(g.preferred?.left == l.identifier && g.preferred?.right == r.identifier)
         }
+        // Both arms are linked, but the right display stays asleep in the case.
+        let initialRequests = manager.requests.count
+        r.unansweredPages = 3
         try await openG1()
+        precondition(manager.requests.count == initialRequests)
+        precondition(r.uart.filter { $0.first == 0x4d }.count == 2)
+        precondition(r.g1Controls.isEmpty && l.g1Controls.isEmpty)
+        print("PASS  G1 retries the first page after three missed replies without relinking or starting audio")
         precondition(l.uart == r.uart && l.uart.last?[4] == 0x51)
         precondition(l.uart.suffix(2).first?.dropFirst(9) == Data([32]))
         let firstLinks = manager.requests.count
