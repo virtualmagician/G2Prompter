@@ -9,19 +9,31 @@ struct DevicePanel: View {
         VStack(alignment:.leading,spacing:17) {
             HStack(spacing:11) {
                 Image(systemName:"eyeglasses").font(.system(size:25)).foregroundStyle(Color.mintLight)
-                Text("Even Realities G2  ·  0.8.2").font(.title2.bold())
+                Text("Even Realities \(g.model)").font(.title2.bold())
+                if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+                    Text(version).font(.caption).foregroundStyle(Color.hint)
+                }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             if !g.busy {
-                Text("Disconnect the phone app and wake the glasses near this Mac. Choose Both arms for the G2 microphone. For the display alone, the right arm drives both lenses.")
-                    .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
-                Picker("Connection",selection:$g.bothArms) {
-                    Text("Automatic arms").tag(false)
-                    Text("Both arms (experimental)").tag(true)
+                Picker("Glasses",selection:Binding(get:{ g.isG1 },set:{ g.selectG1($0) })) {
+                    Text("G2").tag(false)
+                    Text("G1").tag(true)
                 }.pickerStyle(.segmented)
-                Text("Connecting syncs the G2 clock and sends the current preview. Close other lens pages first.")
-                    .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
+                if g.isG1 {
+                    Text("Release the glasses from other apps. Wake both G1 arms and keep them near this Mac. Both arms are needed for text. The right arm carries audio.")
+                        .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+                } else {
+                    Text("Disconnect the phone app and wake the glasses near this Mac. Choose Both arms for the G2 microphone. For the display alone, the right arm drives both lenses.")
+                        .fixedSize(horizontal:false,vertical:true).lineSpacing(2)
+                    Picker("Connection",selection:$g.bothArms) {
+                        Text("Automatic arms").tag(false)
+                        Text("Both arms (experimental)").tag(true)
+                    }.pickerStyle(.segmented)
+                    Text("Connecting syncs the G2 clock and sends the current preview. Close other lens pages first.")
+                        .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
+                }
             }
             if g.busy || g.state == .failed {
                 HStack {
@@ -40,39 +52,49 @@ struct DevicePanel: View {
                 if g.busy {
                     Button(g.connected ? "Disconnect" : "Cancel") { g.disconnect() }.disabled(g.state == .closing)
                 } else {
-                    Button(g.state == .scanning ? "Rescan" : "Scan for G2") { g.scan() }
+                    if g.isG1, g.preferred != nil, g.state != .scanning {
+                        Button("Reconnect") { g.scan(automatic:true) }
+                    }
+                    Button(g.state == .scanning ? "Rescan" : "Scan for \(g.model)") { g.scan() }
                 }
             }.padding(13).background(Color.white.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
             if g.connected {
                 Text("Glasses microphone · " + g.micStatus).font(.callout).foregroundStyle(Color.hint)
-                if g.leftStatus == "Connected" {
+                if g.isG1 {
+                    HStack {
+                        Text(g.g1Battery.line ?? "Waiting for battery…").monospacedDigit()
+                        Spacer()
+                        Button("Refresh G1 display") { g.refreshG1Display() }
+                    }
+                } else if g.leftStatus == "Connected" {
                     Text("Left startup     \(g.leftSetupReplies) of 7 replies")
                         .font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)
                 }
-                Text("Link replies     Right  \(g.rightReplies)" + (g.bothArms ? "     Left  \(g.leftReplies)" : ""))
+                Text((g.isG1 ? "Text replies" : "Link replies") + "     Right  \(g.rightReplies)" + (g.requiresBoth ? "     Left  \(g.leftReplies)" : ""))
                     .font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)
             }
             if g.state == .scanning {
                 ForEach(g.groups.values.sorted(by: { $0.id < $1.id })) { group in
                     HStack {
                         VStack(alignment:.leading) {
-                            Text("Even G2 · \(group.id)").fontWeight(.semibold)
+                            Text("Even \(g.model) · \(group.id)").fontWeight(.semibold)
                             Text(group.summary).foregroundStyle(Color.hint)
                         }
                         Spacer()
-                        Button("Connect") { g.connect(group.id) }.disabled(!group.ready(g.bothArms))
+                        Button("Connect") { g.connect(group.id) }.disabled(!group.ready(g.requiresBoth))
                     }
                 }
             }
             Divider()
             VStack(alignment:.leading,spacing:6) {
                 Toggle("Connect automatically",isOn:$g.automatic).toggleStyle(.switch).controlSize(.small)
-                Text(g.preferred.map { "Remembered G2 · \($0.group). Disconnect pauses retries until the next launch." } ??
+                Text(g.preferred.map { "Remembered \(g.model) · \($0.group). Disconnect pauses retries until the next launch." } ??
                     "Connect once to remember these glasses for future launches.")
                     .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
             }
-            Toggle("Use temple or ring gestures",isOn:$g.gestures).toggleStyle(.switch).controlSize(.small)
-            Text("Tap to play or pause. Swipe to change cues. Double-tap to blank or restore text.")
+            Toggle(g.isG1 ? "Use temple gestures" : "Use temple or ring gestures",isOn:$g.gestures).toggleStyle(.switch).controlSize(.small)
+            Text(g.isG1 ? "Tap either side to play or pause. Double-tap to blank or restore. Blanking leaves playback and listening unchanged." :
+                 "Tap to play or pause. Swipe to change cues. Double-tap to blank or restore text.")
                 .font(.callout).foregroundStyle(Color.hint).fixedSize(horizontal:false,vertical:true)
             if !g.diagnostics.isEmpty {
                 HStack {
@@ -85,7 +107,7 @@ struct DevicePanel: View {
                     }
                 }
             }
-        }.padding(24).frame(width:500).tint(Color.mintLight)
+        }.padding(24).frame(width:500).background(Color.panel).tint(Color.mintLight)
             .onDisappear { if g.state == .scanning && !g.autoScan { g.disconnect() } }
     }
 }

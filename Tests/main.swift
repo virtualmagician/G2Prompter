@@ -353,3 +353,114 @@ precondition(restored.read("preferredG2",as:PreferredG2.self) == device)
 precondition(!restored.flag("follow",fallback:true))
 prefs.defaults.removePersistentDomain(forName:name)
 print("PASS  Darkest shading sent explicitly, saved settings restored, wrong display identifiers rejected")
+
+// Battery pushes are per connection. Never invent a missing percentage.
+do {
+    var charge = G1Battery()
+    for packet: [UInt8] in [[], [0xf5,0x0a], [0xf5,0x0f,255], [0xf5,0x0a,101], [0xf5,1,80], [0xf1,0x0a,80]] {
+        charge.receive(Data(packet),fromLeft:true)
+    }
+    precondition(charge.line == nil)
+    charge.receive(Data([0xf5,0x0f,0]),fromLeft:false)
+    precondition(charge.line == "Case 0%")
+    charge.receive(Data([0xf5,0x0a,100]),fromLeft:true)
+    precondition(charge.line == "G1 100%   Case 0%")
+    charge.receive(Data([0xf5,0x0a,100]),fromLeft:false)
+    precondition(charge.glassesText == "100%")
+    charge.receive(Data([0xf5,0x0a,99]),fromLeft:false)
+    charge.receive(Data([0xf5,0x0f,100]),fromLeft:true)
+    precondition(charge.line == "G1 L 100%  R 99%   Case 100%")
+    print("PASS  G1 battery reports from either arm, missing values, invalid packets and case charge")
+}
+
+// G1 transport, bounds and display setup. No radio or local hardware needed.
+do {
+    precondition(G1Temple("Even G1_12_L_fixture")?.group == "12")
+    precondition(G1Temple("G1_12_R_fixture")?.side == "R")
+    precondition(G1Temple("G2_12_L_fixture") == nil && TempleID("G1_12_R_fixture") == nil)
+    let body = String(repeating: "é界", count:85)
+    let packets = G1Session.packets(body,seq:255,status:0x71,mtu:110)
+    precondition(packets.count == 5 && packets.allSatisfy { $0.count <= 110 })
+    precondition(packets.enumerated().allSatisfy { i, p in
+        p.prefix(9) == Data([0x4e,255,5,UInt8(i),0x71,0,0,0,1])
+    })
+    precondition(packets.map { String(decoding:$0.dropFirst(9),as:UTF8.self) }.joined() == body)
+    precondition(G1Session.packets(body+body,seq:0,status:0x71,mtu:244).isEmpty)
+    var g = G1Session()
+    func poll(_ time: Double, _ text: String = "first") -> G1Session.Write? {
+        g.poll(time,text:text,gestures:true,mtu:185,leftReady:true,rightReady:true)
+    }
+    precondition(poll(0)!.left && !poll(0.05)!.left)
+    precondition(poll(0.1) == nil)
+    let first = poll(0.2)!
+    precondition(first.left && first.data[4] == 0x71 && first.data.dropFirst(9) == Data([32]))
+    precondition(!g.receive(Data([0x4e,0xc9]),left:false) && !g.canEnableMic)
+    precondition(poll(0.9) == nil)
+    let retry = poll(1.8)!
+    precondition(retry.left && retry.data[1] != first.data[1])
+    precondition(g.receive(Data([0x4e,0xc9]),left:true))
+    let second = poll(1.9,"latest")!
+    precondition(!second.left && second.data == retry.data)
+    precondition(!g.receive(Data([0x4e,0xc9,first.data[1],1,0]),left:false))
+    precondition(g.receive(Data([0x4e,0xc9,second.data[1],1,0]),left:false))
+    precondition(!g.live && !g.canEnableMic && poll(2,"latest") == nil)
+    for side in [true,false] {
+        let pin = poll(2.05,"latest")!
+        precondition(pin.left == side && pin.data[4] == 0x51)
+        precondition(String(decoding:pin.data.dropFirst(9),as:UTF8.self) == "latest")
+        precondition(g.receive(Data([0x4e,0xc9]),left:side))
+    }
+    precondition(g.canEnableMic && poll(2.2,"latest") == nil)
+    precondition(!g.doubleTap(at:2.25)) // echo while switching surfaces
+    let redraw = g.poll(2.6,text:"latest",gestures:true,mtu:185,leftReady:true,rightReady:true,micActive:true)!
+    precondition(redraw.left && redraw.data[4] == 0x51 && redraw.data.dropFirst(9) == Data("latest".utf8))
+    precondition(g.canEnableMic && g.receive(Data([0x4e,0xc9]),left:true))
+    precondition(poll(2.7,"latest") == nil) // no second right write
+    precondition(poll(9,"latest")!.data.first == 0x25 && !poll(9,"latest")!.left)
+    precondition(g.poll(9.1,text:"latest",gestures:true,mtu:185,leftReady:true,rightReady:true,micActive:true) == nil)
+    let keep = poll(9.2,"latest")!
+    precondition(keep.left && keep.data[4] == 0x51)
+    g.singleTap(at:9.3)
+    precondition(!g.takeSingleTap(at:9.45))
+    precondition(g.doubleTap(at:9.5) && !g.doubleTap(at:9.6))
+    precondition(!g.takeSingleTap(at:9.8))
+    precondition(!g.receive(Data([0x4e,0xc9]),left:true))
+    precondition(poll(9.65," ") == nil)
+    let blank = poll(9.8," ")!
+    precondition(blank.left && blank.data[4] == 0x71 && blank.data.dropFirst(9) == Data([32]))
+    precondition(g.receive(Data([0x4e,0xc9]),left:true))
+    let lost = poll(9.85," ")!
+    precondition(!lost.left && lost.data == blank.data)
+    precondition(!g.doubleTap(at:10.2)) // late close while right ACK is missing
+    func both(_ time: Double, _ text: String, _ mode: UInt8) {
+        for left in [true,false] {
+            let write = poll(time,text)!
+            precondition(write.left == left && write.data[4] == mode)
+            precondition(write.data.dropFirst(9) == Data((mode == 0x71 ? " " : text).utf8))
+            precondition(g.receive(Data([0x4e,0xc9]),left:left))
+        }
+    }
+    both(10.45," ",0x71)
+    precondition(g.live && !g.canEnableMic)
+    both(10.60," ",0x51)
+    let repeatBlank = poll(11.15," ")!
+    precondition(repeatBlank.left && repeatBlank.data[4] == 0x51 && repeatBlank.data.dropFirst(9) == Data([32]))
+    // A lost optional left reply must never disconnect or revive an old page.
+    precondition(poll(12.6," ") == nil && g.failure == nil && g.canEnableMic)
+    precondition(g.doubleTap(at:12.7))
+    both(13,"old",0x71)
+    both(13.15,"current",0x51)
+    both(13.45,"newer",0x51)
+    precondition(poll(13.8,"newer") == nil)
+    print("PASS  G1 blank primer, echo suppression, right ACK loss and one left redraw with the latest frame")
+
+    g.singleTap(at:13.9)
+    g.reopen(at:14,holding:true)
+    precondition(!g.takeSingleTap(at:14.3) && !g.doubleTap(at:14.4))
+    precondition(poll(15,"newer") == nil)
+    // No release event. Both arms still recover with the current cue.
+    both(16.02,"newer",0x71)
+    both(16.2,"newest",0x51)
+    precondition(g.live && g.canEnableMic)
+    print("PASS  G1 Even AI hold cancels a pending tap and recovers if the release event is lost")
+}

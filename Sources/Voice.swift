@@ -33,10 +33,10 @@ struct AudioChoice: Identifiable {
         return IORegistryEntryCreateCFProperty(root,"AppleClamshellState" as CFString,kCFAllocatorDefault,0)?.takeRetainedValue() as? Bool ?? false
     }
 
-    static func menu() -> [Self] {
+    static func menu(model: String = "G2") -> [Self] {
         let devices = available()
         var names = [String:Int]()
-        var options = [Self(id:"glasses",name:"Even G2 glasses"),Self(id:"system",name:"Mac system default")]
+        var options = [Self(id:"glasses",name:"Even \(model) glasses"),Self(id:"system",name:"Mac system default")]
         for item in devices {
             let name = item.localizedName
             names[name,default:0] += 1
@@ -69,7 +69,7 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
             AudioChoice.available().first { $0.uniqueID == deviceID }
         guard let device else { throw VoiceError("This microphone is unavailable. Choose another input.") }
         if UInt32(bitPattern:device.transportType) == kAudioDeviceTransportTypeBuiltIn && AudioChoice.lidClosed() {
-            throw VoiceError("The MacBook lid is closed. Open it or select the G2 or an external mic.")
+            throw VoiceError("The MacBook lid is closed. Open it or select the glasses or an external mic.")
         }
         let input = try AVCaptureDeviceInput(device:device)
         guard capture.canAddInput(input) else { throw VoiceError("Cannot open the selected microphone.") }
@@ -122,18 +122,19 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
             failure = nil
         }
     }
-    var isG2: Bool { input == "glasses" }
+    var model: String { glasses?.model ?? "G2" }
+    var usesGlasses: Bool { input == "glasses" }
     var inputLabel: String { inputs.first(where:{ $0.id == input })?.name ?? "Unavailable" }
-    func refresh() { inputs = AudioChoice.menu() }
+    func refresh() { inputs = AudioChoice.menu(model:model) }
     func waitingForMic(_ message: String) {
-        guard isG2, cleanup != nil else { return }
+        guard usesGlasses, cleanup != nil else { return }
         status = message
         recovering = true
         level = 0
         listening = false
     }
     func lostMic() {
-        if isG2 && cleanup != nil { fail("G2 link lost. Press Play after the glasses reconnect.") }
+        if usesGlasses && cleanup != nil { fail("\(model) link lost. Press Play after the glasses reconnect.") }
     }
 
     private(set) var status = "Mic off"
@@ -181,9 +182,9 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
                     guard id == self.generation, !Task.isCancelled else { return }
                     let now = ProcessInfo.processInfo.systemUptime
                     restarts.removeAll { now - $0 > 60 }
-                    // Only restart a previously opened G2 session. Setup and
+                    // Only restart a previously opened glasses session. Setup and
                     // permission errors must remain actionable.
-                    guard self.isG2, self.cleanup != nil, restarts.count < 3 else {
+                    guard self.usesGlasses, self.cleanup != nil, restarts.count < 3 else {
                         self.fail(error.localizedDescription)
                         return
                     }
@@ -227,7 +228,7 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         if !listening {
             listening = true
             recovering = false
-            status = isG2 ? "Listening · G2" : "Listening"
+            status = usesGlasses ? "Listening · \(model)" : "Listening"
         }
     }
 
@@ -264,10 +265,10 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
         try await analyzer.start(inputSequence:stream)
         try Task.checkCancellation()
         lastInput = ProcessInfo.processInfo.systemUptime
-        if isG2 {
-            status = "Opening G2 mic…"
+        if usesGlasses {
+            status = "Opening \(model) mic…"
             guard let glasses, cleanup != nil || glasses.state == .live else {
-                throw VoiceError("Wait for the G2 display to connect, then press Play.")
+                throw VoiceError("Wait for the \(model) display to connect, then press Play.")
             }
             guard format.sampleRate == 16_000 && format.channelCount == 1 && format.commonFormat == .pcmFormatInt16 else {
                 throw VoiceError("Choose a speech language that accepts 16 kHz mono input.")
@@ -289,7 +290,7 @@ private final class MacMic: NSObject, AVCaptureAudioDataOutputSampleBufferDelega
                 }) else { throw VoiceError("Unable to start the glasses microphone.") }
                 cleanup = { [weak glasses] in glasses?.stopMic() }
             } else if glasses.state != .live {
-                waitingForMic("Reconnecting G2…")
+                waitingForMic("Reconnecting \(model)…")
             }
         } else {
             status = "Allow microphone…"

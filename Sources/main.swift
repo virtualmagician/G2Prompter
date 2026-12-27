@@ -85,7 +85,7 @@ import AppKit
         app.addItem(withTitle:"Quit G2 Prompter",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file = submenu("File")
         file.addItem(withTitle:"Open SRT or WebVTT…",action:#selector(choose),keyEquivalent:"o").target = self
-        file.addItem(withTitle:"G2 Connection…",action:#selector(showDevice),keyEquivalent:"k").target = self
+        file.addItem(withTitle:"Glasses Connection…",action:#selector(showDevice),keyEquivalent:"k").target = self
         file.addItem(.separator())
         file.addItem(withTitle:"Close",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let playback = submenu("Playback")

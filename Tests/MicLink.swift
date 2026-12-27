@@ -17,6 +17,8 @@ protocol CBPeripheralDelegate: AnyObject {
     var isScanning = false
     var known: [CBPeripheral] = []
     var requests = [UUID]()
+    var existing = [CBPeripheral]()
+    func retrieveConnectedPeripherals(withServices: [CBUUID]) -> [CBPeripheral] { existing }
     init(delegate: Glasses, queue: DispatchQueue, options: [String:Any]) { Self.current = self }
     func scanForPeripherals(withServices: [CBUUID]?, options: [String:Any]) { isScanning = true }
     func stopScan() { isScanning = false }
@@ -31,10 +33,16 @@ final class CBCharacteristic {
     var value: Data?
     var isNotifying = false
     let properties: CBCharacteristicProperties = [.writeWithoutResponse]
-    init(_ suffix: String) { uuid = CBUUID(string:"00002760-08C2-11E1-9073-0E8AC72E"+suffix) }
+    init(_ suffix: String) { uuid = CBUUID(string:suffix.count == 4 ? "00002760-08C2-11E1-9073-0E8AC72E"+suffix : suffix) }
 }
 final class CBService {
-    let characteristics: [CBCharacteristic]? = ["5401","5402","6402"].map(CBCharacteristic.init)
+    let uuid: CBUUID
+    let characteristics: [CBCharacteristic]?
+    init(g1: Bool = false) {
+        uuid = CBUUID(string:g1 ? "6E400001-B5A3-F393-E0A9-E50E24DCCA9E" : "00002760-08C2-11E1-9073-0E8AC72E0000")
+        characteristics = (g1 ? ["6E400002-B5A3-F393-E0A9-E50E24DCCA9E","6E400003-B5A3-F393-E0A9-E50E24DCCA9E"] :
+                             ["5401","5402","6402"]).map(CBCharacteristic.init)
+    }
 }
 @MainActor final class CBPeripheral {
     let identifier = UUID()
@@ -45,6 +53,19 @@ final class CBService {
     var services: [CBService]? = [CBService()]
     var stream: CBCharacteristic { services![0].characteristics![2] }
     var rx: CBCharacteristic { services![0].characteristics![1] }
+    var uart = [Data]()
+    var audioSequence: UInt8 = 0
+    var g1Text: [Data] { uart.filter { $0.first == 0x4e } }
+    var g1Controls: [UInt8] { uart.filter { $0.first == 0x0e }.map { $0[1] } }
+    func notify(_ bytes: Data) {
+        rx.value = bytes
+        delegate?.peripheral(self,didUpdateValueFor:rx,error:nil)
+    }
+    func g1Audio(_ data: Data) {
+        let packet = Data([0xf1,audioSequence]) + data
+        audioSequence &+= 1
+        notify(packet)
+    }
     var writes = [Packet]()
     var commands: [Int] { writes.filter { $0.sid == 0xe0 }.map { $0.body![1] } }
     var controls: [Int] { writes.compactMap { $0.sid == 0xe0 ? $0.body?.child(18)?[1] : nil } }
@@ -54,6 +75,20 @@ final class CBService {
     func discoverCharacteristics(_ ids: [CBUUID], for service: CBService) {}
     func maximumWriteValueLength(for type: CBCharacteristicWriteType) -> Int { 184 }
     func writeValue(_ bytes: Data, for c: CBCharacteristic, type: CBCharacteristicWriteType) {
+        if name?.hasPrefix("G1_") == true {
+            precondition(c === services![0].characteristics![0] && rx.isNotifying)
+            precondition([0x4d,0x4e,0x25,0x18,0x0e].contains(bytes.first!))
+            uart.append(bytes)
+            let response: Data
+            switch bytes[0] {
+            case 0x4e:
+                response = Data([0x4e,bytes[3]+1 == bytes[2] ? 0xc9 : 0xcb,bytes[1],bytes[2],bytes[3]])
+            case 0x0e: response = Data([0x0e,0xc9,bytes[1]])
+            default: response = Data([bytes[0],0xc9])
+            }
+            Task { @MainActor in self.notify(response) }
+            return
+        }
         guard let p = parser.push(bytes) else { return }
         writes.append(p)
         let cmd = p.body![1]
@@ -70,6 +105,12 @@ final class CBService {
         delegate?.peripheral(self,didUpdateNotificationStateFor:c,error:nil)
     }
     func silentAudio() { audio(Data(repeating:0,count:200)) }
+    func gesture(_ action: Int) {
+        let event = Proto.nested(3, Proto.int(1,action))
+        let message = Packet(sid:0xe0,flag:1,payload:Proto.int(1,2) + Proto.nested(13,event))
+        rx.value = message.frames(0,mtu:184).first
+        delegate?.peripheral(self,didUpdateValueFor:rx,error:nil)
+    }
     func audio(_ data: Data) {
         precondition(stream.isNotifying && state == .connected)
         stream.value = data
@@ -80,7 +121,7 @@ final class CBService {
 @main struct MicLink {
     // Send a synthetic reading through the real LC3 decoder and the
     // recognizer after recovery. A level meter alone cannot prove timing.
-    @MainActor static func readInto(_ arm: CBPeripheral) async throws {
+    @MainActor static func readInto(_ arm: CBPeripheral, g1: Bool = false) async throws {
         let input = try AVAudioFile(forReading:URL(fileURLWithPath:CommandLine.arguments[1]),
                                     commonFormat:.pcmFormatInt16,interleaved:false)
         precondition(input.processingFormat.sampleRate == 16_000)
@@ -91,23 +132,27 @@ final class CBService {
         let encoder = lc3_setup_encoder(10_000,16_000,0,storage)!
         let samples = Array(UnsafeBufferPointer(start:buffer.int16ChannelData![0],count:Int(buffer.frameLength))) +
             [Int16](repeating:0,count:32_000)
-        for offset in stride(from:0,through:samples.count-800,by:800) {
+        let count = g1 ? 1600 : 800
+        let size = g1 ? 20 : 40
+        for offset in stride(from:0,through:samples.count-count,by:count) {
             var packet = Data()
-            for pos in stride(from:offset,to:offset+800,by:160) {
-                var encoded = [UInt8](repeating:0,count:40)
+            for pos in stride(from:offset,to:offset+count,by:160) {
+                var encoded = [UInt8](repeating:0,count:size)
                 let status = samples.withUnsafeBufferPointer {
-                    lc3_encode(encoder,LC3_PCM_FORMAT_S16,$0.baseAddress!+pos,1,40,&encoded)
+                    lc3_encode(encoder,LC3_PCM_FORMAT_S16,$0.baseAddress!+pos,1,Int32(size),&encoded)
                 }
                 precondition(status == 0)
                 packet.append(contentsOf:encoded)
             }
-            arm.audio(packet)
-            try await Task.sleep(for:.milliseconds(45))
+            if g1 { arm.g1Audio(packet) } else { arm.audio(packet) }
+            try await Task.sleep(for:.milliseconds(g1 ? 90 : 45))
         }
     }
 
     @MainActor static func main() async throws {
         let player = Player()
+        player.glasses.selectG1(false)
+        player.blank = false
         player.load(URL(fileURLWithPath:"Resources/Night Sky.srt"))
         player.settings.speechMode = true
         player.voice.language = "en_US"
@@ -116,6 +161,7 @@ final class CBService {
         let g = player.glasses
         g.bothArms = true
         g.automatic = true
+        g.gestures = true
         g.scan()
         let manager = CBCentralManager.current!
         let left = CBPeripheral("L"), right = CBPeripheral("R")
@@ -207,5 +253,171 @@ final class CBService {
         g.disconnect()
         precondition(!player.playing && !player.voice.listening && right.controls.last == 0)
         print("PASS  Full Bluetooth reconnect resumes speech, Pause and Disconnect prevent automatic mic restart")
+        try await wait { g.state == .idle }
+        let savedG2 = g.preferred
+        let layout = player.settings
+        g.bothArms = false
+        g.selectG1(true)
+        g.gestures = true
+        precondition(player.voice.inputLabel == "Even G1 glasses")
+        player.jump(8)
+        precondition(g.requiresBoth && player.lensFrame.regions.count == 5 && player.settings == layout)
+        precondition(player.lensFrame.regions[2].text.hasPrefix(">"))
+        let l = CBPeripheral("L"), r = CBPeripheral("R")
+        l.name = "G1_19_L_fixture"
+        r.name = "G1_19_R_fixture"
+        manager.known = [right,left,l,r]
+        manager.existing = [left,right,r]
+        g.scan()
+        precondition(g.groups["19"]?.ready(true) == false && g.groups["19"]?.right.first === r)
+        g.centralManager(manager,didDiscover:l,advertisementData:[:],rssi:-45)
+        g.connect("19")
+        @MainActor func openG1() async throws {
+            for arm in [l,r] {
+                arm.state = .connected
+                arm.services = [CBService(g1:true)]
+                g.centralManager(manager,didConnect:arm)
+                g.peripheral(arm,didDiscoverServices:nil)
+                g.peripheral(arm,didDiscoverCharacteristicsFor:arm.services![0],error:nil)
+            }
+            try await wait { g.connected }
+            precondition(g.preferred?.left == l.identifier && g.preferred?.right == r.identifier)
+        }
+        try await openG1()
+        precondition(l.uart == r.uart && l.uart.last?[4] == 0x51)
+        precondition(l.uart.suffix(2).first?.dropFirst(9) == Data([32]))
+        let firstLinks = manager.requests.count
+        player.settings.speechMode = false
+        player.reset()
+        player.jump(0)
+        let firstLine = player.lensFrame.regions[0]
+        l.notify(Data([0xf5,0x0a,81]))
+        r.notify(Data([0xf5,0x0f,43]))
+        let batteryLine = "G1 81%   Case 43%"
+        precondition(player.lensFrame.regions[0] == firstLine && firstLine.text.hasPrefix(">  "))
+        precondition(player.lensFrame.regions[4].text == batteryLine)
+        precondition(!player.view.frame.text.contains(batteryLine), "Battery leaked onto the external prompter")
+        try await wait {
+            let body = Data(player.lensFrame.text.utf8)
+            return l.g1Text.last?.dropFirst(9) == body && r.g1Text.last?.dropFirst(9) == body
+        }
+        l.notify(Data([0xf5,1]))
+        try await wait { player.playing }
+        precondition(!player.lensFrame.text.contains(batteryLine))
+        r.notify(Data([0xf5,1]))
+        try await wait { !player.playing }
+        precondition(player.pageIndex == 0 && player.time > 0 && g.connected)
+        let paused = player.time
+        let page = player.lensFrame.text
+        precondition(page.contains(batteryLine))
+        // Some G1 taps arrive on both links and can be preceded by F5 01.
+        r.notify(Data([0xf5,1]))
+        l.notify(Data([0xf5,0]))
+        r.notify(Data([0xf5,0]))
+        try await wait { player.blank && r.g1Text.last?[4] == 0x51 && r.g1Text.last?.dropFirst(9) == Data([32]) }
+        r.notify(Data([0xf5,0])) // firmware echo from the pin
+        try await wait { l.g1Text.suffix(3).map { $0[4] } == [0x71,0x51,0x51] }
+        precondition(player.blank && !player.playing && player.time == paused && g.connected)
+        precondition(l.uart.suffix(3).allSatisfy { $0.dropFirst(9) == Data([32]) })
+        precondition(r.uart.suffix(2).map { $0[4] } == [0x71,0x51])
+        let leftCount = l.uart.count
+        g.refreshG1Display()
+        try await wait { l.uart.count >= leftCount+3 }
+        precondition(l.uart.dropFirst(leftCount).allSatisfy { $0.dropFirst(9) == Data([32]) })
+        precondition(player.blank && g.connected && !player.playing)
+        r.notify(Data([0xf5,0x0a,81]))
+        precondition(player.lensFrame.text == " ")
+        r.notify(Data([0xf5,0]))
+        try await wait { !player.blank && r.g1Text.last?[4] == 0x51 && r.g1Text.last?.dropFirst(9) == Data(page.utf8) }
+        precondition(manager.requests.count == firstLinks && !player.playing && g.connected)
+        precondition(!r.uart.contains(Data([0x18])) && !l.uart.contains(Data([0x18])))
+        print("PASS  G1 both temples play/pause. Double tap and manual refresh keep blank text hidden until restore")
+        try await Task.sleep(for:.milliseconds(400))
+        l.notify(Data([0xf5,1]))
+        r.notify(Data([0xf5,0x17]))
+        try await Task.sleep(for:.milliseconds(380))
+        precondition(!player.playing && !player.blank && r.g1Controls.isEmpty)
+        let beforeRelease = l.uart.count
+        r.notify(Data([0xf5,0x18]))
+        try await wait { l.uart.count >= beforeRelease+3 && l.uart.last?.dropFirst(9) == Data(page.utf8) }
+        precondition(!player.playing && !player.blank && player.time == paused && g.connected)
+        precondition(r.g1Controls.isEmpty && manager.requests.count == firstLinks)
+        precondition((l.uart+r.uart).filter { $0.first == 0x4e }.allSatisfy { packet in
+            packet[4] == 0x51 || (packet[4] == 0x71 && packet.dropFirst(9) == Data([32]))
+        })
+        print("PASS  G1 hold and release redraw the paused script without entering Even AI or requesting audio")
+        player.settings.speechMode = true
+        player.jump(8)
+        precondition(player.lensFrame.regions[0].text == batteryLine && player.lensFrame.regions[2].text.hasPrefix(">  "))
+        try await Task.sleep(for:.milliseconds(420))
+        r.notify(Data([0xf5,1]))
+        try await wait(12) { r.g1Controls.last == 1 }
+        precondition(!player.voice.listening && l.g1Controls.isEmpty)
+        let silence = Data(repeating:0,count:200)
+        l.g1Audio(silence)
+        r.notify(Data([0xf1,0,1]))
+        precondition(!player.voice.listening)
+        r.audioSequence = 255
+        r.g1Audio(silence)
+        r.g1Audio(silence)
+        precondition(player.voice.status == "Listening · G1")
+        r.notify(Data([0xf5,0x0a,79]))
+        precondition(g.g1Battery.right == 79 && !player.lensFrame.text.contains("Case 43%"))
+        print("PASS  G1 battery appears during timed and speech pauses without moving the reading line or revealing a blank page")
+        try await wait(6) { r.g1Controls.suffix(3) == [1,0,1] }
+        r.g1Audio(silence)
+        precondition(player.voice.listening && player.pageIndex == 8)
+        g.centralManager(manager,didDisconnectPeripheral:l,error:nil)
+        precondition(!player.voice.listening && player.playing && r.g1Controls.last == 0)
+        try await wait(6) { manager.requests.count > firstLinks }
+        precondition(manager.requests.suffix(2) == [r.identifier,l.identifier])
+        try await openG1()
+        precondition(g.g1Battery.line == nil)
+        try await wait { r.g1Controls.last == 1 }
+        try await readInto(r,g1:true)
+        try await wait { player.pageIndex >= 9 }
+        print("PASS  G1 recovered from a packet stall and arm loss, then 20-byte LC3 speech advanced the cue")
+        let links = manager.requests.count
+        let micCommands = r.g1Controls
+        let position = player.pageIndex
+        r.g1Audio(silence)
+        r.notify(Data([0xf5,0]))
+        try await wait { player.blank && r.g1Text.last?[4] == 0x51 && r.g1Text.last?.dropFirst(9) == Data([32]) }
+        precondition(player.playing && player.voice.listening && g.connected)
+        r.g1Audio(silence)
+        try await Task.sleep(for:.milliseconds(450))
+        r.g1Audio(silence)
+        let beforeRestore = r.uart.count
+        l.notify(Data([0xf5,0]))
+        try await wait {
+            guard !player.blank, r.uart.count > beforeRestore, let packet = r.uart.last,
+                  packet.first == 0x4e, packet[4] == 0x51 else { return false }
+            return packet.dropFirst(9) != Data([32])
+        }
+        precondition(player.playing && player.voice.listening && player.pageIndex == position)
+        r.g1Audio(silence)
+        let visible = r.uart.last!.dropFirst(9)
+        let leftBeforeRepeat = l.uart.count
+        try await wait { l.uart.count > leftBeforeRepeat && l.uart.last?.dropFirst(9) == visible }
+        r.g1Audio(silence)
+        precondition(manager.requests.count == links && micCommands == r.g1Controls && player.voice.listening)
+        l.notify(Data([0xf5,1]))
+        try await wait { !player.playing && r.g1Controls.last == 0 }
+        precondition(player.pageIndex == position && g.connected)
+        print("PASS  G1 speech keeps listening through blank/restore, then pauses from the other temple without skipping")
+        g.gestures = false
+        l.notify(Data([0xf5,0x0a,62]))
+        try await wait { player.lensFrame.regions[0].text == "G1 62%" && r.g1Text.last?.dropFirst(9) == Data(player.lensFrame.text.utf8) }
+        g.disconnect()
+        try await wait { g.state == .idle }
+        precondition(!player.playing && !player.voice.listening && r.g1Controls.last == 0)
+        precondition(l.uart.last == Data([0x18]) && r.uart.last == Data([0x18]))
+        precondition(g.g1Battery.line == nil && !player.lensFrame.text.contains("G1 62%"))
+        print("PASS  G1 charge updates with gestures disabled and clears on disconnect and reconnect")
+        g.automatic = false
+        g.selectG1(false)
+        precondition(player.voice.inputLabel == "Even G2 glasses")
+        precondition(g.preferred == savedG2 && !g.bothArms && g.gestures && player.settings == layout)
+        print("PASS  G1 exit stops the mic and restores the saved G2 identity on switch")
     }
 }

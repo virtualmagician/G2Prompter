@@ -6,12 +6,12 @@
 <key>CFBundleExecutable</key><string>G2Prompter</string>
 <key>CFBundleIdentifier</key><string>com.marcotempest.G2Prompter</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.8.2</string>
-<key>CFBundleVersion</key><string>12</string>
+<key>CFBundleShortVersionString</key><string>0.9.0</string>
+<key>CFBundleVersion</key><string>13</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
-<key>NSBluetoothAlwaysUsageDescription</key><string>Discover both arms of your Even G2 and send the rehearsal text you select to the glasses.</string>
-<key>NSBluetoothPeripheralUsageDescription</key><string>Send timed subtitle text to your Even G2.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Discover both arms of your Even G1 or G2 and send the rehearsal text you select to the glasses.</string>
+<key>NSBluetoothPeripheralUsageDescription</key><string>Send timed subtitle text to your Even G1 or G2.</string>
 <key>NSMicrophoneUsageDescription</key><string>Use your selected Mac microphone to follow your script on this Mac while Speech playback is running.</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDocumentTypes</key><array><dict>

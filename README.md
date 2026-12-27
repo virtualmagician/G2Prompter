@@ -1,6 +1,6 @@
 # G2 Prompter
 
-Read a script on Even Realities G2 glasses, full-screen Mac displays, or both. Follow your voice at your own pace, or run the script against its subtitle timestamps. The Mac connects over Bluetooth without a phone or relay.
+Read a script on Even Realities G1 or G2 glasses, full-screen Mac displays, or both. Follow your voice at your own pace, or run the script against its subtitle timestamps. The Mac connects over Bluetooth without a phone or relay.
 
 **[Download G2 Prompter for Apple silicon](https://github.com/virtualmagician/G2Prompter/releases/latest/download/G2-Prompter-macOS-arm64.zip)** · [Release notes and checksum](https://github.com/virtualmagician/G2Prompter/releases/latest)
 
@@ -8,15 +8,28 @@ Unzip the download, drag **G2 Prompter** into **Applications**, then open it. Th
 
 ![G2 Prompter in Speech mode with the glasses microphone selected and eight lines of the Night Sky script. The third line is brightest.](docs/images/speech.png)
 
-## First rehearsal
+**G1 support is in the Mac source starting with version 0.9.0.** The 0.8.2 download supports G2 only. To use G1, see [Build and test](#build-and-test).
+
+## First rehearsal with G2
 
 1. Open the included [Night Sky demo](Resources/Night%20Sky.srt) or drop an SRT or WebVTT file onto the app. You can rehearse in the local preview before connecting the glasses.
-2. Wake the G2, close any open lens page and release the connection from the Even phone app. On the Mac choose **Connect G2**, allow Bluetooth if prompted and click **Scan for G2**.
+2. Wake the G2, close any open lens page and release the connection from the Even phone app. On the Mac choose **Connect glasses**, allow Bluetooth if prompted and click **Scan for G2**.
 3. Choose **Both arms** for the glasses microphone. The right arm drives both lenses and the left carries audio. For a Mac microphone or timed playback, **Automatic arms** can use the right arm alone.
 4. Click **Connect** next to your pair. A green connection status means the G2 has acknowledged the page. Click **Done**.
 5. Choose **Speech** or **SRT timestamps**, click a script row and press **Space**. Press **Space** again to pause.
 
 The app remembers the last connected pair of glasses and retries after unexpected link loss. **Disconnect** suspends retries until the next launch. Turn off **Connect automatically** to keep connections manual. Your layout, timing, microphone, language, gestures, last file and position are saved locally. The app opens paused with the microphone off.
+
+## Connect an Even G1
+
+1. Release the glasses from other apps and wake both arms near your Mac. Open **Glasses Connection** with **⌘K**. If a G2 is connected, click **Disconnect** first.
+2. Select **G1**, then **Scan for G1**. Click **Connect** when the matching left and right arms appear. The Mac remembers each model’s pair separately. Switching models pauses playback and keeps the current cue and saved G2 layout.
+3. Choose **SRT timestamps** or **Speech**. For voice tracking, select **Even G1 glasses** or a Mac input, then press **Space**. With the glasses mic selected, **Listening · G1** confirms audio is arriving from the right arm. If audio drops, the app retries automatically. Repeat any words spoken during the gap.
+4. Check **Use temple gestures** in **Manage G1**. Tap either temple once to play or pause. Double-tap to blank or restore the display. Blanking leaves playback and listening unchanged. Pause to stop the microphone.
+
+G1 shows five lines with a **>** marker on the reading line. While paused, the latest battery reading takes the place of a context line in the Mac preview and lenses. **L** and **R** identify the reporting arms if their readings differ. The case percentage appears when available. Full-screen Mac outputs keep all five script lines. Blanking hides the text and charge readout on the lenses.
+
+If a long touch opens Even AI, release the temple to return to your cue. **Manage G1 → Refresh G1 display** redraws both lenses without disconnecting. Check both lenses, taps and speech tracking with your glasses before a performance.
 
 ## Use one or more full-screen displays
 
@@ -35,11 +48,12 @@ Choose **Speech** and select an input and language. The script follows the words
 
 | Input | When to use it |
 | --- | --- |
+| Even G1 glasses | Connect both arms. The right arm sends audio. |
 | Even G2 glasses | Use the glasses mic, including when the MacBook lid is closed. Connect both arms first. |
 | Mac system default | Use the current macOS input when listening starts. |
 | Named Mac input | Select a built-in mic, wireless receiver or audio interface without changing the system default. The [MacBook mic requires an open lid](https://support.apple.com/en-gb/guide/security/secbbd20b00b/1/web). |
 
-The app initializes each temple separately at connection time and repeats the left-arm startup sequence if that arm reconnects. In **Manage G2**, the left startup count shows how many of the seven commands received matching replies. Some glasses return fewer than seven. **Left · streaming** confirms that audio is arriving.
+For G2, the app initializes each temple separately at connection time and repeats the left-arm startup sequence if that arm reconnects. In **Manage G2**, the left startup count shows how many of the seven commands received matching replies. Some glasses return fewer than seven. **Left · streaming** confirms that audio is arriving.
 
 Pause to change the input. The level meter shows incoming audio. If G2 audio packets stop, the current line stays on screen and the app shows **Recovering G2 mic…**. It retries the remembered mic arm and can refresh the same lens page without blanking it. When audio returns, repeat the highlighted line if you spoke during the gap.
 
@@ -78,7 +92,7 @@ Optional temple or ring gestures are in **Manage G2**. Tap to play or pause, swi
 
 - **The glasses appear but won't connect.** Check that the phone has released Bluetooth, wake both arms near the Mac and rescan. Check the app's Bluetooth permission in System Settings.
 - **The display works but the glasses mic is silent.** Disconnect and rescan in **Both arms** mode. Wait for both arms to connect. With Speech running, check the microphone status in **Manage G2**. If recovery keeps repeating, choose **Copy connection log** to capture the timing of the outage, retries and returning audio.
-- **You want to report a problem.** [Open an issue](https://github.com/virtualmagician/G2Prompter/issues) with your macOS version, G2 firmware and a description of what happened. The connection panel can copy a diagnostic log without your script text. Review it before posting.
+- **You want to report a problem.** [Open an issue](https://github.com/virtualmagician/G2Prompter/issues) with your macOS version, glasses model, firmware and a description of what happened. The connection panel can copy a diagnostic log without your script text. Review it before posting.
 
 ## Build and test
 
@@ -92,7 +106,7 @@ Use Swift 6 and the macOS 26 SDK, including the command line tools. The LC3 code
 ./mic-test.sh
 ```
 
-The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test checks startup on both simulated arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
+The local build creates an ad hoc signed `dist/G2 Prompter.app`. The core tests cover timing, word alignment, text layout, Bluetooth frames, decoder behavior and preference restoration. The UI test checks script switching, display selection, full-screen sizing, cue changes and blanking in hidden windows. The G1 tests cover model switching, battery reports, taps, display recovery, microphone loss and reconnects. The optional speech test uses a synthetic reading of the first five demo cues on macOS 26. The macOS 26 mic test checks startup on both simulated arms, interrupts audio for 14 seconds and checks that synthesized LC3 speech advances the script after reconnection. Neither test uses a real microphone or glasses.
 
 ## Credits and licensing
 
@@ -100,5 +114,6 @@ G2 Prompter is an independent project by Marco Tempest. Its direct Bluetooth imp
 
 - ProgrammingAce’s [G2Link overview](https://gist.github.com/ProgrammingAce/4f3b2bf28278fa7b0d0e649931e7826f) and [wire protocol](https://gist.github.com/ProgrammingAce/a05a6674858879a24522dec717c11e77) provided the starting point.
 - [Even G2 JS](https://github.com/mrahtz/even-g2-js/blob/main/g2.js), [G2CC protocol notes](https://github.com/expectbugs/G2CC/blob/master/docs/G2_BLE_PROTOCOL.md) and Even Realities’ [command](https://github.com/even-realities/enterprise_sdk/blob/main/native/ios/Sources/EvenDevicesSDK/G2EvenHubCommands.swift) and [audio](https://github.com/even-realities/enterprise_sdk/blob/main/native/ios/Sources/EvenDevicesSDK/G2AudioDecoder.swift) references informed device support.
+- G1 support draws on [Even’s demo](https://github.com/even-realities/EvenDemoApp) and [G1 protocol observations for firmware 1.6.6](https://github.com/Cheddies1/even-g1-companion/blob/21a270a00e8de27238e2bafaf6c97e4d71680e1f/docs/protocol-reference.md).
 - Printable ASCII widths were measured using [@evenrealities/pretext](https://www.npmjs.com/package/@evenrealities/pretext).
 - The app and subtitle utilities adapted from StageWizard are distributed under the [MIT license](LICENSE). [Google liblc3 v1.1.3](https://github.com/google/liblc3/releases/tag/v1.1.3) is included under the [Apache License 2.0](Vendor/liblc3/LICENSE).

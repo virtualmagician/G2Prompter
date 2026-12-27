@@ -50,7 +50,7 @@ private struct Header: View {
                     .lineLimit(1)
             }.help(g.detail)
             Button { player.showDevice = true } label: {
-                Label(g.busy || g.autoScan ? "Manage G2" : "Connect G2",systemImage:"eyeglasses")
+                Label(g.busy || g.autoScan ? "Manage \(g.model)" : "Connect glasses",systemImage:"eyeglasses")
                     .fontWeight(.medium).padding(.horizontal,5)
             }.controlSize(.large)
         }.padding(.horizontal,22).frame(height:69).background(Color.panel)
@@ -60,7 +60,7 @@ private struct Header: View {
 private struct LensPreview: View {
     let player: Player
     var body: some View {
-        let f = player.view.frame
+        let f = player.lensFrame
         ZStack {
             RoundedRectangle(cornerRadius:14).fill(Color(red:0.012,green:0.023,blue:0.022))
             GeometryReader { geo in
@@ -165,7 +165,7 @@ private struct Transport: View {
                     TransportIcon(icon:"repeat",hint:"Loop script",active:p.settings.loop,small:true) { p.settings.loop.toggle() }
                     Spacer()
                     if p.speaking {
-                        Text(p.voice.isG2 ? "G2 mic" : "Mac input").font(.caption).foregroundStyle(Color.hint).help(p.voice.inputLabel)
+                        Text(p.voice.usesGlasses ? "\(p.glasses.model) mic" : "Mac input").font(.caption).foregroundStyle(Color.hint).help(p.voice.inputLabel)
                     } else {
                     Menu {
                         ForEach([0.5,0.75,0.9,1,1.1,1.25,1.5,2],id:\.self) { rate in
@@ -259,7 +259,7 @@ private struct Monitor: View {
                     SectionTag("Lens preview")
                     Text("576 × 288").font(.system(size:11,design:.monospaced)).foregroundStyle(Color.hint)
                     if player.view.count > 1 {
-                        Text("\(player.settings.reading.enabled ? "Line" : "Page") \(player.view.part + 1) of \(player.view.count)").font(.caption).foregroundStyle(Color.hint)
+                        Text("\((player.glasses.isG1 || player.settings.reading.enabled) ? "Line" : "Page") \(player.view.part + 1) of \(player.view.count)").font(.caption).foregroundStyle(Color.hint)
                     }
                     if player.view.held { Text("Holding").font(.caption).foregroundStyle(Color.mintLight) }
                     Spacer()
@@ -337,59 +337,81 @@ private struct Inspector: View {
         p.settings.reading.enabled ? $p.settings.reading.columns : $p.settings.columns
     }
 
+    private var g1Layout: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("Even G1").foregroundStyle(Color.mintLight)
+                Spacer()
+                Text("5 lines").foregroundStyle(Color.hint)
+            }
+            Text("The > marks the reading line. Pause to see battery levels in the preview and on the glasses.")
+                .font(.callout).foregroundStyle(Color.hint).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+            if let charge = p.glasses.g1Battery.line {
+                Text(charge).foregroundStyle(Color.mintLight)
+                    .font(.system(size:12,weight:.medium)).monospacedDigit()
+            }
+        }.padding(12).background(Color.white.opacity(0.045),in:RoundedRectangle(cornerRadius:9))
+    }
+
+    @ViewBuilder private var g2Layout: some View {
+        ChoiceStrip(options:[true,false],selection:$p.settings.reading.enabled) { $0 ? "Script" : "Cue" }
+            .help("Read continuous lines or one cue at a time")
+        if p.settings.reading.enabled {
+            VStack(spacing:10) {
+                HStack {
+                    Text("Visible lines").frame(width:95,alignment:.leading)
+                    ChoiceStrip(options:[6,7,8],selection:$p.settings.reading.count) { String($0) }
+                }
+                HStack {
+                    Text("Reading line").frame(width:95,alignment:.leading)
+                    ChoiceStrip(options:[2,3,4],selection:$p.settings.reading.focus) { String($0) }
+                }
+            }
+            VStack(alignment:.leading,spacing:10) {
+                HStack {
+                    SectionTag("Brightness")
+                    Spacer()
+                    Text("Current · full").font(.caption).foregroundStyle(Color.lens)
+                }
+                ToneSelector(title:"Previous", level:$p.settings.reading.past)
+                ToneSelector(title:"Upcoming", level:$p.settings.reading.future)
+            }
+        } else {
+            VStack(alignment:.leading,spacing:8) {
+                Text("Vertical position")
+                ChoiceStrip(options:Position.allCases,selection:$p.settings.position) { $0.rawValue.capitalized }
+            }
+            VStack(alignment:.leading,spacing:8) {
+                Text("Rows per page")
+                ChoiceStrip(options:[1,2,3],selection:$p.settings.rows) { String($0) }
+            }
+            HStack { Text("Preview next page"); Spacer(); Toggle("Preview next page",isOn:$p.settings.preview).labelsHidden() }
+        }
+        VStack(spacing:6) {
+            HStack {
+                Text("Line width")
+                Spacer()
+                Text("\(columns.wrappedValue) chars").monospacedDigit().foregroundStyle(Color.mintLight)
+            }
+            Slider(value:Binding(get:{ Double(columns.wrappedValue) },set:{ columns.wrappedValue = Int($0.rounded()) }),
+                   in:p.settings.reading.enabled ? 28...54 : 18...44).controlSize(.small)
+                .accessibilityLabel("Maximum characters per row")
+        }
+        HStack { Text("Mark current text with  >"); Spacer(); Toggle("Mark current text",isOn:$p.settings.marker).labelsHidden() }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:15) {
                 HStack {
                     Text("Lens settings").font(.system(size:17,weight:.semibold))
                     Spacer()
-                    Button("Reset") { p.settings = Settings() }
-                        .buttonStyle(.plain).foregroundStyle(Color.mintLight).help("Restore display and playback defaults")
+                    if !p.glasses.isG1 {
+                        Button("Reset") { p.settings = Settings() }
+                            .buttonStyle(.plain).foregroundStyle(Color.mintLight).help("Restore display and playback defaults")
+                    }
                 }.padding(.bottom,2)
-                ChoiceStrip(options:[true,false],selection:$p.settings.reading.enabled) { $0 ? "Script" : "Cue" }
-                    .help("Read continuous lines or one cue at a time")
-                if p.settings.reading.enabled {
-                    VStack(spacing:10) {
-                        HStack {
-                            Text("Visible lines").frame(width:95,alignment:.leading)
-                            ChoiceStrip(options:[6,7,8],selection:$p.settings.reading.count) { String($0) }
-                        }
-                        HStack {
-                            Text("Reading line").frame(width:95,alignment:.leading)
-                            ChoiceStrip(options:[2,3,4],selection:$p.settings.reading.focus) { String($0) }
-                        }
-                    }
-                    VStack(alignment:.leading,spacing:10) {
-                        HStack {
-                            SectionTag("Brightness")
-                            Spacer()
-                            Text("Current · full").font(.caption).foregroundStyle(Color.lens)
-                        }
-                        ToneSelector(title:"Previous", level:$p.settings.reading.past)
-                        ToneSelector(title:"Upcoming", level:$p.settings.reading.future)
-                    }
-                } else {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("Vertical position")
-                        ChoiceStrip(options:Position.allCases,selection:$p.settings.position) { $0.rawValue.capitalized }
-                    }
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("Rows per page")
-                        ChoiceStrip(options:[1,2,3],selection:$p.settings.rows) { String($0) }
-                    }
-                    HStack { Text("Preview next page"); Spacer(); Toggle("Preview next page",isOn:$p.settings.preview).labelsHidden() }
-                }
-                VStack(spacing:6) {
-                    HStack {
-                        Text("Line width")
-                        Spacer()
-                        Text("\(columns.wrappedValue) chars").monospacedDigit().foregroundStyle(Color.mintLight)
-                    }
-                    Slider(value:Binding(get:{ Double(columns.wrappedValue) },set:{ columns.wrappedValue = Int($0.rounded()) }),
-                           in:p.settings.reading.enabled ? 28...54 : 18...44).controlSize(.small)
-                        .accessibilityLabel("Maximum characters per row")
-                }
-                HStack { Text("Mark current text with  >"); Spacer(); Toggle("Mark current text",isOn:$p.settings.marker).labelsHidden() }
+                if p.glasses.isG1 { g1Layout } else { g2Layout }
                 Divider()
                 SectionTag("Timing")
                 ChoiceStrip(options:[false,true],selection:$p.settings.speechMode) { $0 ? "Speech" : "SRT timestamps" }
@@ -410,7 +432,7 @@ private struct Inspector: View {
                         }.disabled(p.playing)
                         Text(p.voice.failure ?? (p.voice.recovering ?
                              "Keep the glasses awake. Listening resumes automatically. Press Space to cancel." : p.playing ?
-                             "Read the bright line. Pause to stop listening or change inputs." :
+                             "Read the highlighted line. Pause to stop listening or change inputs." :
                              "Press Space to listen. The script follows your words and waits when you pause."))
                             .font(.system(size:12)).foregroundStyle(p.voice.failure == nil ? Color.hint : Color.orange)
                             .lineSpacing(2).fixedSize(horizontal:false,vertical:true)
@@ -441,7 +463,8 @@ private struct Inspector: View {
                 Divider()
                 HStack(alignment:.top,spacing:10) {
                     Image(systemName:"eyeglasses").font(.system(size:17))
-                    Text("The G2 uses a fixed font. The preview approximates size and brightness.")
+                    Text(p.glasses.isG1 ? "G1 uses a fixed font. The preview approximates line wrapping." :
+                            "The G2 uses a fixed font. The preview approximates size and brightness.")
                         .font(.system(size:12)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
                 }.foregroundStyle(Color.hint)
             }.toggleStyle(.switch).controlSize(.small).font(.system(size:13,weight:.medium))

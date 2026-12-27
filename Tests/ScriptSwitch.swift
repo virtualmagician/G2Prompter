@@ -11,6 +11,8 @@ import AppKit
         app.appearance = NSAppearance(named:.darkAqua)
         let directory = URL(fileURLWithPath:CommandLine.arguments[1])
         let player = Player()
+        player.glasses.automatic = false
+        player.glasses.selectG1(false)
         player.settings = Settings()
         player.follow = false
         let first = directory.appendingPathComponent("first.srt")
@@ -93,6 +95,36 @@ import AppKit
         player.blank = false
         let resumed = try await sample()
         precondition(advanced == resumed,"Restore did not return to the active cue")
+        let layout = player.settings
+        let cursor = player.pageIndex
+        player.glasses.selectG1(true)
+        precondition(player.lensFrame.regions.count == 5 && player.lensFrame.regions[2].text.hasPrefix(">  "))
+        precondition(player.pageIndex == cursor && player.settings == layout)
+        precondition(player.voice.inputs.first?.name == "Even G1 glasses")
+        let g1 = try await sample()
+        precondition(g1 != resumed)
+        player.blank = true
+        let empty = try await sample()
+        precondition(empty != g1 && player.lensFrame.text == " ")
+        player.blank = false
+        let restoredG1 = try await sample()
+        precondition(restoredG1 == g1)
+        let panel = NSHostingView(rootView:DevicePanel(g:player.glasses))
+        let panelSize = panel.fittingSize
+        precondition(panelSize.width == 500 && panelSize.height < 680)
+        let sheet = NSWindow(contentRect:NSRect(origin:.zero,size:panelSize),styleMask:.borderless,backing:.buffered,defer:false)
+        sheet.contentView = panel
+        try await Task.sleep(for:.milliseconds(300))
+        for (name,v) in [("G1-controls",host as NSView),("G1-connection",panel as NSView)] {
+            v.layoutSubtreeIfNeeded()
+            let rep = v.bitmapImageRepForCachingDisplay(in:v.bounds)!
+            v.cacheDisplay(in:v.bounds,to:rep)
+            try rep.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent(name+".png"))
+        }
+        player.glasses.selectG1(false)
+        let g2 = try await sample()
+        precondition(player.settings == layout && player.pageIndex == cursor && g2 == resumed)
+        print("PASS  G1 and G2 layout switching, prompt blanking, display selection and microphone label")
         if screens.active.count > 1 {
             screens.select(screens.choices[0].id,false)
             screens.present(player)

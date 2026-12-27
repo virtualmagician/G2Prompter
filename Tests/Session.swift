@@ -49,6 +49,8 @@ import LC3
         print("PASS  Mic packet deadline, backoff, immediate arm return and alternate audio side")
         let url = URL(fileURLWithPath:"Resources/Night Sky.srt")
         let first = Player()
+        first.glasses.automatic = false
+        first.glasses.selectG1(false)
         first.load(url)
         first.settings.speechMode = true
         first.settings.reading.past = 0
@@ -85,6 +87,16 @@ import LC3
         precondition(third.pageIndex == 23 && third.time == second.time && !third.playing && !third.speaking)
         third.settings.speechMode = true
         precondition(third.pageIndex == 23 && !third.voice.listening)
+        let g2Settings = third.settings
+        third.glasses.selectG1(true)
+        third.glasses.gestures = false
+        third.saveAndStop()
+        let g1 = Player()
+        precondition(g1.glasses.isG1 && !g1.glasses.gestures && g1.pageIndex == 23)
+        precondition(g1.lensFrame.regions.count == 5 && g1.settings == g2Settings)
+        g1.glasses.selectG1(false)
+        precondition(g1.glasses.gestures && g1.lensFrame.regions.count == 7 && g1.pageIndex == 23)
+        print("PASS  G1 selection, independent temple gestures and restoration of G2 layout across launches")
         print("PASS  Speech/SRT handoff and restoration of script, position, all layout, playback, language and device settings")
     }
 }

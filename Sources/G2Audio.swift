@@ -84,13 +84,32 @@ final class G2Audio {
             }
             last = n
         } else { last = nil }
-        let frames = missing + bytes/40
+        return decodeFrames(data, bytes:bytes, size:40, missing:missing)
+    }
+
+    // G1 UART packets start with F1 and a sequence byte. Each 20-byte
+    // frame is 10 ms, twice as many samples per packet as G2 STREAM.
+    func decodeG1(_ packet: Data) -> [Int16]? {
+        guard packet.count == 202, packet.first == 0xf1 else { return nil }
+        let n = packet[packet.startIndex + 1]
+        var missing = 0
+        if let last {
+            let delta = n &- last
+            guard delta != 0 else { return nil }
+            if delta <= 3 { missing = (Int(delta)-1)*10 }
+        }
+        last = n
+        return decodeFrames(packet.dropFirst(2), bytes:200, size:20, missing:missing)
+    }
+
+    private func decodeFrames(_ data: Data, bytes: Int, size: Int, missing: Int) -> [Int16]? {
+        let frames = missing + bytes/size
         var pcm = [Int16](repeating:0,count:160*frames)
         let ok = data.withUnsafeBytes { input in
             pcm.withUnsafeMutableBufferPointer { output -> Bool in
                 for i in 0..<frames {
-                    let packet = i < missing ? nil : input.baseAddress?.advanced(by:(i-missing)*40)
-                    let status = lc3_decode(handle, packet, 40, LC3_PCM_FORMAT_S16, output.baseAddress!+i*160, 1)
+                    let packet = i < missing ? nil : input.baseAddress?.advanced(by:(i-missing)*size)
+                    let status = lc3_decode(handle, packet, Int32(size), LC3_PCM_FORMAT_S16, output.baseAddress!+i*160, 1)
                     if status < 0 { return false }
                 }
                 return true

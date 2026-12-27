@@ -115,7 +115,17 @@ struct Script {
     private let rowStart: [Int]
     private let scriptRows: [String]
 
-    init(lines source: [PrompterLine], settings s: Settings) {
+    init(lines source: [PrompterLine], settings: Settings, g1: Bool = false) {
+        var s = settings
+        if g1 {
+            // Derived only. The user's G2 layout must survive a model switch.
+            s.reading.enabled = true
+            s.reading.count = 5
+            s.reading.focus = 3
+            s.reading.past = 4
+            s.reading.future = 4
+            s.marker = true
+        }
         let usable = source.filter { !$0.text.isEmpty }
         let ordered = s.speechMode ? usable : usable.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
         lines = ordered
@@ -134,7 +144,7 @@ struct Script {
         marker = s.marker
         position = s.position
         reading = s.reading
-        let blocks = ordered.map { Self.paginate($0, settings: s) }
+        let blocks = ordered.map { Self.paginate($0, settings: s, g1:g1) }
         pages = blocks
         if s.reading.enabled {
             var cursor = 0
@@ -182,7 +192,7 @@ struct Script {
         return pixels <= 500
     }
 
-    static func paginate(_ line: PrompterLine, settings s: Settings) -> [Page] {
+    static func paginate(_ line: PrompterLine, settings s: Settings, g1: Bool = false) -> [Page] {
         let clean = line.text
             .replacingOccurrences(of: "…", with: "...")
             .replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
@@ -191,7 +201,18 @@ struct Script {
         let mode = s.reading
         let pageSize = mode.enabled ? 1 : s.rows
         func fitsRow(_ str: String) -> Bool {
-            mode.enabled ? fitsScript(str, columns: mode.columns) : fits(str, columns: s.columns)
+            if g1 {
+                // Reserve the marker and gutter inside the 472px manual view.
+                // Limit all five rows including markers and line breaks to <480 bytes.
+                guard str.utf8.count <= 88, str.count <= 38 else { return false }
+                var width = 0
+                for scalar in str.unicodeScalars {
+                    let code = Int(scalar.value)
+                    width += (32...126).contains(code) ? advances[code-32] + 1 : 25
+                }
+                return width <= 426
+            }
+            return mode.enabled ? fitsScript(str, columns: mode.columns) : fits(str, columns: s.columns)
         }
         var output: [String] = []
         var words: [String] = []
@@ -207,7 +228,7 @@ struct Script {
             flush()
             var piece = ""
             for ch in word {
-                let glyph = ch.utf8.count <= 136 ? String(ch) : "?"
+                let glyph = ch.utf8.count <= (g1 ? 88 : 136) ? String(ch) : "?"
                 if !fitsRow(piece + glyph) && !piece.isEmpty { output.append(piece); piece = "" }
                 piece += glyph
             }

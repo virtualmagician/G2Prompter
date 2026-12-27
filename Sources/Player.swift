@@ -25,7 +25,22 @@ import UniformTypeIdentifiers
     private(set) var script = Script(lines:[],settings:Settings())
     private(set) var view = Display(frame:LensFrame(x:18,y:12,text:" "), current:nil, next:nil)
     private(set) var time = 0.0
-    private(set) var playing = false
+    private(set) var playing = false {
+        didSet {
+            if playing != oldValue && glasses.isG1 { glasses.render(lensFrame) }
+        }
+    }
+
+    // Put the charge readout on the operator preview and glasses only.
+    // Keep all five script rows on the external prompter screens.
+    var lensFrame: LensFrame {
+        var frame = view.frame
+        guard glasses.isG1, !playing, !blank, let charge = glasses.g1Battery.line else { return frame }
+        let focus = frame.regions.firstIndex { $0.text.hasPrefix(">  ") } ?? 0
+        let row = focus >= 2 ? 0 : frame.regions.count - 1
+        frame.regions[row] = LensRow(text:charge,brightness:3)
+        return frame
+    }
     private(set) var revision = 0
     private var clock = RehearsalClock()
     @ObservationIgnored private var timer: Timer?
@@ -51,7 +66,7 @@ import UniformTypeIdentifiers
                 let oldCue = script.lines.indices.contains(pageIndex) ? script.lines[pageIndex].id : nil
                 let wasPart = view.part
                 let oldPages = script.pages
-                script = Script(lines:source,settings:settings)
+                script = Script(lines:source,settings:settings,g1:glasses.isG1)
                 let index = script.lines.firstIndex { $0.id == oldCue } ?? 0
                 if speaking && (switching || oldPages != script.pages) {
                     follower = Follower(pages:script.pages)
@@ -72,6 +87,24 @@ import UniformTypeIdentifiers
     init() {
         settings = prefs.layout
         voice.glasses = glasses
+        voice.refresh()
+        glasses.onModelChanged = { [weak self] in
+            guard let self else { return }
+            self.stopTimer()
+            self.voice.refresh()
+            let cue = self.pageIndex
+            self.script = Script(lines:self.source,settings:self.settings,g1:self.glasses.isG1)
+            if self.speaking {
+                self.follower = Follower(pages:self.script.pages)
+                self.follower.seek(.init(cue:cue))
+                self.speechEnded = false
+            }
+            self.render()
+        }
+        glasses.onG1BatteryChanged = { [weak self] in
+            guard let self, !self.playing, !self.blank else { return }
+            self.glasses.render(self.lensFrame)
+        }
         glasses.onMicWaiting = { [weak self] message in self?.voice.waitingForMic(message) }
         voice.onRecognizerRestart = { [weak self] in
             self?.glasses.recognitionRestarted()
@@ -119,6 +152,7 @@ import UniformTypeIdentifiers
                 stopTimer()
             }
         }
+        if previous != follower.position { glasses.speechAdvanced() }
         if previous != follower.position || speechEnded { render() }
     }
 
@@ -138,7 +172,7 @@ import UniformTypeIdentifiers
                 error = "No timed subtitles found in \(url.lastPathComponent). Open an SRT or WebVTT file with valid start and end times."
                 return
             }
-            let new = Script(lines:result.lines, settings:settings)
+            let new = Script(lines:result.lines, settings:settings,g1:glasses.isG1)
             stopTimer()
             file = url
             source = result.lines
@@ -233,6 +267,6 @@ import UniformTypeIdentifiers
         var d = speaking ? script.display(cue:follower.position.cue,part:follower.position.part) :
             script.display(at:source,gap:settings.gap)
         if blank { d.frame = d.frame.blanked() }
-        if d != view { view = d; glasses.render(d.frame) }
+        if d != view { view = d; glasses.render(lensFrame) }
     }
 }
